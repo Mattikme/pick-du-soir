@@ -26,7 +26,8 @@ if [ "${PUBLIER:-0}" != "1" ]; then annuler; echo "Essai à blanc : contrôles p
 construire() { npx --yes esbuild functions/index.js --bundle --minify --platform=node --target=node24 --format=esm --loader:.txt=text --log-level=error --outfile=dist/index.mjs && node --check dist/index.mjs; }
 site_ok() { for p in "/algo" "/algo?sport=nhl"; do s="?"; case "$p" in *\?*) s="&";; esac
   # page entière lue d'abord : un « curl | grep -q » échoue à tort avec pipefail (grep ferme le tuyau avant la fin)
-  html="$(curl -fsS -m 40 "https://www.pickdusoir.fr$p${s}v=$(date +%s)")" || return 1
+  # en-têtes de navigateur : sans eux l'anti-scraping du site (20 nov.) répond 403 et la vérification échouait à tort, ce qui remettait l'ancienne version en ligne à chaque passage
+  html="$(curl -fsS -m 40 -A 'Mozilla/5.0 (X11; Linux x86_64) PickDuSoirVerif/1.0' -H 'accept-language: fr-FR,fr;q=0.9' "https://www.pickdusoir.fr$p${s}v=$(date +%s)")" || return 1
   case "$html" in *"Plus ou moins"*) ;; *) return 1;; esac; done; }
 ( umask 077; printf '%s' "$DATABASE_URL" > "$T/db.url" )
 construire

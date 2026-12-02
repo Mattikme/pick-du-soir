@@ -5,7 +5,7 @@ import { usDate } from '../lib/ttfl.js';
 import { STATS } from '../lib/trends.js';
 import { fiabilitePage, fiabiliteCsv } from '../lib/fiabilite.js';
 import { nhlHome, nhlPlayer, nhlVisual, nhlVisualSource } from '../lib/nhl-site.js';
-import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, recapTweet, renderSingle, pollTweet, isStar, algoTweet, renderWeek } from '../lib/xcards.js';
+import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, renderBilanPds, recapTweet, renderSingle, pollTweet, isStar, algoTweet, renderWeek } from '../lib/xcards.js';
 import { algoRows, algoTables, settled, lineText } from '../lib/algo.js';
 import { fr1, statName, won } from '../lib/lignes.js';
 import { matchPage, saveLines } from '../lib/match-pages.js';
@@ -182,14 +182,34 @@ async function xAlgo(league, dry) {
   const rows = await algoRows(today, { league, limit: 4, future: true });
   if (rows.length < 3) return `pas assez de lignes (${rows.length})`;
   const st = { league, key: 'algo', title: 'Plus ou moins ?', tag: league === 'nhl' ? 'TIRS CADRÉS' : `${rows.length} LIGNES DU SOIR`, footer: 'TOUTES LES LIGNES · PICKDUSOIR.FR', slot, cards: algoCardsOf(rows, league), dateTxt: dayFR(today) };
-  const text = algoTweet(st);
+  const text = algoTweet(st, await settled().catch(() => []), today);
   const png = await renderCards(st);
   if (dry) return { dry: true, bytes: png.length, text, lignes: st.cards.map((c) => `${c.name} : ${c.line} (${Math.round(c.prob * 100)} %, projection ${c.proj})`) };
   const id = await xTweet(text, await xUpload(png, process.env), process.env);
   await sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot, picks) VALUES ($1,$2,'algo',$3,$4,$5,$6) ON CONFLICT DO NOTHING`, [league, today, id, text, slot, JSON.stringify(picksOf(st))]);
   for (const [i, c] of st.cards.entries()) await sql.query(`INSERT INTO algo_picks (day, rank, pid, name, stat, thr, p, gid, side, league) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`, [today, i + 1, c.pid, c.name, c.stat, c.thr, c.prob, c.gid, c.side, league]);
-  // réponse avec lien retirée (16 nov. 2026) : trop peu d'impressions
-  return { tweet: id };
+  // Réponse avec le lien sous le tweet des lignes (remise le 30 nov. 2026) : X pénalise les liens dans le tweet lui-même
+  let lien = null;
+  try {
+    lien = await xTweet("Toutes les lignes du soir, joueur par joueur, et l'historique complet (ratés compris) 👉 pickdusoir.fr/algo", null, process.env, id);
+    await sql.query(`INSERT INTO x_reply (day, tweet_id, parent) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, [today, lien, id]);
+  } catch (e) { console.error('lien', e); }
+  return { tweet: id, lien };
+}
+// Stats X des bilans, sondages, bilans de la semaine et réponses avec lien (colonnes ajoutées le 30 nov. 2026)
+async function xCollectOthers() {
+  let n = 0;
+  for (const t of ['algo_recaps', 'algo_weeks', 'x_poll', 'x_reply']) {
+    const rows = await sql.query(`SELECT tweet_id FROM ${t} WHERE tweet_id IS NOT NULL AND measured_at IS NULL AND ts < now() - interval '20 hours' AND ts > now() - interval '7 days' LIMIT 50`);
+    if (!rows.length) continue;
+    for (const tw of (await xMetrics(rows.map((r) => r.tweet_id), process.env)) || []) {
+      const m = tw.public_metrics || {};
+      await sql.query(`UPDATE ${t} SET impressions=$2, likes=$3, reposts=$4, replies=$5, bookmarks=$6, measured_at=now() WHERE tweet_id=$1`,
+        [tw.id, m.impression_count ?? 0, m.like_count ?? 0, m.retweet_count ?? 0, m.reply_count ?? 0, m.bookmark_count ?? 0]);
+      n++;
+    }
+  }
+  return { measured: n };
 }
 // Bilan des lignes de la veille : image ✅/❌ + total depuis le lancement, ratés compris
 async function xAlgoRecap(league, dry) {
@@ -219,7 +239,7 @@ async function xAlgoRecap(league, dry) {
   for (const v of variants) { text = v(); if (xLen(text) <= 280) break; }
   if (xLen(text) > 280) text = `${head}\n\n${tags}`; // dernier recours : le détail est dans l'image
   const items = mine.map((k) => ({ name: k.name, ok: k.ok, val: k.val, short: statName(k.stat, k.val), goal: label(k) }));
-  let png = null; try { png = await renderRecap(league, items, dayFR(row.day), null, null, ['LIGNES', 'RÉUSSIES', 'LES LIGNES DU SOIR'], row.old ? null : { ok: tok, n: tot.length }); } catch (e) { console.error('bilan lignes', e); }
+  let png = null; try { png = row.old ? null : await renderBilanPds(league, mine.map((k) => ({ name: shortName(k.name), ok: k.ok, val: k.val, goal: label(k) })), tot, dayFR(row.day)).catch((e) => (console.error('bilan pds', e), null)); png = png || await renderRecap(league, items, dayFR(row.day), null, null, ['LIGNES', 'RÉUSSIES', 'LES LIGNES DU SOIR'], row.old ? null : { ok: tok, n: tot.length }); } catch (e) { console.error('bilan lignes', e); }
   if (dry) return { dry: true, day: row.day, text, longueur: text.length, bytes: png?.length };
   const id = await xTweet(text, png ? await xUpload(png, process.env) : null, process.env);
   await sql.query(`INSERT INTO algo_recaps (day, league, tweet_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [row.day, league, id]);
@@ -358,6 +378,7 @@ async function xTick() {
   const run = async (key, f) => { try { out[key] = await f(); } catch (e) { out[key] = { error: String(e).slice(0, 300) }; } };
   await run('collect', xCollect);
   await run('collect_cards', xCollectCards);
+  await run('collect_autres', xCollectOthers);
   if (h >= 8) for (const league of ['nba', 'nhl']) {
     await run('bilan_series_' + league, async () => ((await sql.query(`SELECT enabled FROM x_config WHERE league = $1`, [league]))[0]?.enabled ? xRecap(league, false) : 'désactivé')); // solde des dernières cartes de séries
     if (league === 'nba') await run('bilan_lignes_' + league, () => xAlgoRecap(league, false)); // lignes : NBA seulement

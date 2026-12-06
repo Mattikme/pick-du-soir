@@ -86,21 +86,6 @@ async function xCollectCards() {
   }
   return { measured: data.length };
 }
-// Une réponse par jour avec le lien du site, sous le premier tweet en cartes (un tweet avec lien coûte plus cher : 1 seul/jour)
-const LINK_TXT = [
-  '👉 Toutes les séries du soir, joueur par joueur, avec les 5/10/20 derniers matchs : https://www.pickdusoir.fr',
-  '📊 Les autres séries NBA et NHL de ce soir sont sur le site (gratuit) : https://www.pickdusoir.fr',
-  '📈 Les lignes du soir, Plus ou Moins, avec la projection de chaque joueur (gratuit) : https://www.pickdusoir.fr/algo',
-];
-async function xReplyLink(tweetId, day) {
-  await sql.query(`CREATE TABLE IF NOT EXISTS x_reply (day date PRIMARY KEY, tweet_id text, parent text, ts timestamptz DEFAULT now())`);
-  const [done] = await sql.query(`SELECT 1 FROM x_reply WHERE day = $1`, [day]);
-  if (done) return 'déjà fait';
-  const text = LINK_TXT[Math.floor(Date.parse(day) / 864e5) % LINK_TXT.length];
-  const id = await xTweet(text, null, process.env, tweetId);
-  await sql.query(`INSERT INTO x_reply (day, tweet_id, parent) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, [day, id, tweetId]);
-  return { reply: id };
-}
 // Sondage du soir (19h, heure de Paris) : « plus ou moins ? » sur la ligne de référence d'un joueur connu, NBA en priorité
 const POLL_COLS = `ALTER TABLE x_poll ADD COLUMN IF NOT EXISTS league text, ADD COLUMN IF NOT EXISTS stat text, ADD COLUMN IF NOT EXISTS thr numeric, ADD COLUMN IF NOT EXISTS gid text, ADD COLUMN IF NOT EXISTS line text, ADD COLUMN IF NOT EXISTS answer_id text, ADD COLUMN IF NOT EXISTS kind text`;
 async function xPoll(dry) {
@@ -188,13 +173,8 @@ async function xAlgo(league, dry) {
   const id = await xTweet(text, await xUpload(png, process.env), process.env);
   await sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot, picks) VALUES ($1,$2,'algo',$3,$4,$5,$6) ON CONFLICT DO NOTHING`, [league, today, id, text, slot, JSON.stringify(picksOf(st))]);
   for (const [i, c] of st.cards.entries()) await sql.query(`INSERT INTO algo_picks (day, rank, pid, name, stat, thr, p, gid, side, league) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`, [today, i + 1, c.pid, c.name, c.stat, c.thr, c.prob, c.gid, c.side, league]);
-  // Réponse avec le lien sous le tweet des lignes (remise le 30 nov. 2026) : X pénalise les liens dans le tweet lui-même
-  let lien = null;
-  try {
-    lien = await xTweet("Toutes les lignes du soir, joueur par joueur, et l'historique complet (ratés compris) 👉 pickdusoir.fr/algo", null, process.env, id);
-    await sql.query(`INSERT INTO x_reply (day, tweet_id, parent) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, [today, lien, id]);
-  } catch (e) { console.error('lien', e); }
-  return { tweet: id, lien };
+  // Plus de réponse avec lien sous les tweets (6 déc. 2026) : une impression par réponse, crédits X perdus pour rien
+  return { tweet: id };
 }
 // Stats X des bilans, sondages, bilans de la semaine et réponses avec lien (colonnes ajoutées le 30 nov. 2026)
 async function xCollectOthers() {

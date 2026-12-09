@@ -479,6 +479,8 @@ async function picksApi(q) {
 }
 
 let visCache = { t: 0, html: '' };
+// Balise de comptage : envoyée seulement par un vrai navigateur qui exécute le JS (pas les aspirateurs ni les navigateurs pilotés)
+const PV_JS = `<script>(function(){try{if(navigator.webdriver)return;var b=JSON.stringify({p:location.pathname,r:document.referrer});if(!(navigator.sendBeacon&&navigator.sendBeacon('/pv',b)))fetch('/pv',{method:'POST',body:b,keepalive:true})}catch(e){}})()</script>`;
 // Graphique des visiteurs uniques par jour (30 derniers jours), en SVG dans le pied de page
 function visChart(rows) {
   if (!rows.length) return '';
@@ -592,24 +594,39 @@ export default {
         }
       }
     }
-    if (request.method === 'GET' && !path.startsWith('/api') && !/\.(xml|txt|png|ico|svg|js|css)$/.test(path)) {
+    // Comptage des visites (9 déc. 2026) : un visiteur humain n'est compté que si son navigateur exécute la balise JS
+    // (POST /pv, voir PV_JS). Les GET ne servent plus qu'à noter les robots déclarés : les aspirateurs qui se font
+    // passer pour Chrome (une page par adresse IP, aucun JS) ne gonflent plus le compteur.
+    const pvBeacon = request.method === 'POST' && path === '/pv';
+    if (pvBeacon || (request.method === 'GET' && !path.startsWith('/api') && !/\.(xml|txt|png|ico|svg|js|css)$/.test(path))) {
       try {
         const ua = request.headers.get('user-agent') || '';
         const bot = !ua || /bot|crawl|spider|slurp|preview|facebookexternal|curl|python|node|headless|monitor|uptime|go-http/i.test(ua);
         const ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
-        const day = new Date().toISOString().slice(0, 10);
-        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${ip}|${process.env.CRON_SECRET || ''}`));
-        const vh = [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
-        let ref = null; try { ref = new URL(request.headers.get('referer') || '').host || null; } catch {}
-        if (ref && ref.endsWith(url.host.replace(/^www\./, ''))) ref = null;
-        if (!globalThis.__pv) { // tables vérifiées une seule fois par instance (économise des requêtes)
-          await sql.query(`CREATE TABLE IF NOT EXISTS page_views (id bigserial PRIMARY KEY, ts timestamptz DEFAULT now(), day date DEFAULT current_date, path text, ref text, vh text, bot boolean)`);
-          await sql.query(`ALTER TABLE page_views ADD COLUMN IF NOT EXISTS ih text`);
-          await sql.query(`ALTER TABLE page_views ADD COLUMN IF NOT EXISTS ua text`);
-          globalThis.__pv = 1;
+        let vpath = path, refRaw = request.headers.get('referer') || '', rec = bot;
+        if (pvBeacon) {
+          let b = {}; try { b = JSON.parse((await request.text()).slice(0, 600) || '{}'); } catch {}
+          vpath = String(b.p || '').slice(0, 200); refRaw = String(b.r || '');
+          const RL = (globalThis.__rlpv ||= new Map()), n = Date.now(), a = (RL.get(ip) || []).filter((x) => n - x < 6e4);
+          a.push(n); RL.set(ip, a);
+          if (RL.size > 5e3) for (const [k, v] of RL) if (v[v.length - 1] < n - 6e4) RL.delete(k);
+          rec = !bot && !!request.headers.get('accept-language') && vpath.startsWith('/') && a.length <= 30;
         }
-        await sql.query(`INSERT INTO page_views (path, ref, vh, bot, ih, ua) VALUES ($1,$2,$3,$4,$3,$5)`, [path, ref, vh, bot, ua.slice(0, 160)]);
+        if (rec) {
+          const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${ip}|${process.env.CRON_SECRET || ''}`));
+          const vh = [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+          let ref = null; try { ref = new URL(refRaw).host || null; } catch {}
+          if (ref && ref.endsWith(url.host.replace(/^www\./, ''))) ref = null;
+          if (!globalThis.__pv) { // tables vérifiées une seule fois par instance (économise des requêtes)
+            await sql.query(`CREATE TABLE IF NOT EXISTS page_views (id bigserial PRIMARY KEY, ts timestamptz DEFAULT now(), day date DEFAULT current_date, path text, ref text, vh text, bot boolean)`);
+            await sql.query(`ALTER TABLE page_views ADD COLUMN IF NOT EXISTS ih text`);
+            await sql.query(`ALTER TABLE page_views ADD COLUMN IF NOT EXISTS ua text`);
+            globalThis.__pv = 1;
+          }
+          await sql.query(`INSERT INTO page_views (path, ref, vh, bot, ih, ua) VALUES ($1,$2,$3,$4,$3,$5)`, [vpath, ref, vh, bot, ua.slice(0, 160)]);
+        }
       } catch (e) { console.error('views', String(e).slice(0, 120)); }
+      if (pvBeacon) return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
     }
     // Défi du soir arrêté (14 nov. 2026) : ses pages renvoient vers les lignes du soir. Le code du jeu reste dans lib/game.js.
     if (path === '/defi' || path.startsWith('/defi/') || path === '/collection' || path === '/album') return new Response(null, { status: 302, headers: { location: '/algo' } });
@@ -634,7 +651,7 @@ export default {
     if (path === '/api/picks') return picksApi(q);
 
     const origin = 'https://' + url.host;
-    const html = async (body, status = 200) => new Response(await withAds(await withVis(body)), { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+    const html = async (body, status = 200) => new Response(await withAds((await withVis(body)).replace('</body>', PV_JS + '</body>')), { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' } });
     if (path === '/') return html(await homePage(origin, q));
     if (path === '/algo') return q.get('sport') === 'nhl' ? new Response(null, { status: 301, headers: { location: '/algo' } }) : html(await algoPage(origin, q));
     if (path === '/matchs-nhl-ce-soir' || path.startsWith('/nhl/match/')) return new Response(null, { status: 301, headers: { location: '/nhl' } }); // lignes NHL arrêtées

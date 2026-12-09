@@ -504,8 +504,50 @@ async function withVis(body) {
   return body.replace('<!--VIS-->', visCache.html);
 }
 
+// Robots autorisés (moteurs, aperçus de liens, contrôle du réentraînement)
+const GOOD_BOTS = /googlebot|google-inspectiontool|googleother|mediapartners-google|adsbot-google|storebot-google|bingbot|duckduckbot|applebot|twitterbot|facebookexternalhit|linkedinbot|slackbot|discordbot|telegrambot|whatsapp|petalbot|yandex|pickdusoirverif/i;
+// Accès admin : en-tête x-admin-key (ou Authorization: Bearer), ?key= encore accepté ; comparaison à temps constant
+function isAdmin(request, q) {
+  const k = process.env.CRON_SECRET; if (!k) return false;
+  const g = request.headers.get('x-admin-key') || (request.headers.get('authorization') || '').replace(/^Bearer /, '') || q.get('key') || '';
+  if (g.length !== k.length) return false;
+  let r = 0; for (let i = 0; i < k.length; i++) r |= g.charCodeAt(i) ^ k.charCodeAt(i);
+  return r === 0;
+}
+// Jeton du contrôle JS : change chaque jour (UTC), celui de la veille reste valable
+async function pdsToken(day) {
+  const T = (globalThis.__pdst ||= {}); if (T[day]) return T[day];
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`pds|${day}|${process.env.CRON_SECRET || ''}`));
+  return (T[day] = [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join(''));
+}
+async function pdsOk(request) {
+  const m = (request.headers.get('cookie') || '').match(/(?:^|;\s*)pds=([0-9a-f]{16})/); if (!m) return false;
+  const n = Date.now(), d0 = new Date(n).toISOString().slice(0, 10), d1 = new Date(n - 864e5).toISOString().slice(0, 10);
+  return m[1] === (await pdsToken(d0)) || m[1] === (await pdsToken(d1));
+}
+async function challengePage() {
+  const t = [...(await pdsToken(new Date().toISOString().slice(0, 10)))].reverse().join('');
+  return new Response(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Pick du Soir</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0D1020;color:#fff;font:16px system-ui,sans-serif;text-align:center}</style></head><body><p id="m">Chargement…</p><noscript><p>Activez JavaScript pour accéder à Pick du Soir.</p></noscript><script>(function(){var m=document.getElementById('m');try{if(navigator.webdriver)return;var t='${t}'.split('').reverse().join('');document.cookie='pds='+t+';path=/;max-age=172800;samesite=lax;secure';if(document.cookie.indexOf('pds='+t)<0||sessionStorage.getItem('pdsr')){m.textContent='Activez les cookies pour accéder à Pick du Soir.';sessionStorage.removeItem('pdsr');return}sessionStorage.setItem('pdsr','1');location.reload()}catch(e){m.textContent='Activez les cookies pour accéder à Pick du Soir.'}})()</script></body></html>`, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
+}
+// En-têtes de sécurité ajoutés à toutes les réponses
+function secHeaders(res) {
+  try {
+    const h = res.headers;
+    h.set('x-content-type-options', 'nosniff');
+    h.set('referrer-policy', 'strict-origin-when-cross-origin');
+    h.set('strict-transport-security', 'max-age=31536000');
+    h.set('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+    if (!h.has('x-frame-options')) h.set('x-frame-options', 'SAMEORIGIN');
+  } catch {}
+  return res;
+}
+
 export default {
-  async fetch(request) {
+  async fetch(request) { return secHeaders(await handle(request)); },
+};
+
+async function handle(request) {
+  {
     const url = new URL(request.url);
     const q = url.searchParams;
     const path = url.pathname.replace(/\/+$/, '') || '/';
@@ -539,7 +581,7 @@ export default {
 
     // Lancement manuel protégé : GET /run?job=...&key=...
     if (path === '/run') {
-      if (!process.env.CRON_SECRET || q.get('key') !== process.env.CRON_SECRET) return json({ error: 'unauthorized' }, 401);
+      if (!isAdmin(request, q)) return json({ error: 'unauthorized' }, 401);
       const job = q.get('job') || 'daily';
       try {
         const out = await runJob(job, q);
@@ -569,13 +611,13 @@ export default {
 
     // Aperçu protégé du visuel X : GET /xpng?league=nba&key=...
     if (path === '/xpng') {
-      if (!process.env.CRON_SECRET || q.get('key') !== process.env.CRON_SECRET) return json({ error: 'unauthorized' }, 401);
+      if (!isAdmin(request, q)) return json({ error: 'unauthorized' }, 401);
       const src = q.get('league') === 'nhl' ? await nhlVisualSource() : await nbaVisual();
       src.dateTxt = dayFR(src.day);
       return new Response(await renderPng(src, 'post'), { headers: { 'content-type': 'image/png', 'cache-control': 'no-store' } });
     }
     if (path === '/stats') {
-      if (!process.env.CRON_SECRET || q.get('key') !== process.env.CRON_SECRET) return json({ error: 'unauthorized' }, 401);
+      if (!isAdmin(request, q)) return json({ error: 'unauthorized' }, 401);
       const days = await sql.query(`SELECT day::text, count(*)::int AS vues, count(DISTINCT ih)::int AS visiteurs FROM page_views WHERE NOT bot AND ih IS NOT NULL GROUP BY day ORDER BY day DESC LIMIT 14`);
       const pages = await sql.query(`SELECT path, count(*)::int AS vues FROM page_views WHERE NOT bot AND day >= current_date - 7 GROUP BY path ORDER BY vues DESC LIMIT 15`);
       const refs = await sql.query(`SELECT coalesce(ref,'direct') AS source, count(*)::int AS vues FROM page_views WHERE NOT bot AND day >= current_date - 7 GROUP BY 1 ORDER BY vues DESC LIMIT 10`);
@@ -584,7 +626,7 @@ export default {
     // Anti-scraping (20 nov. 2026) : clients automatisés évidents refusés (403), puis limite de 60 pages/minute par adresse (429)
     if (request.method === 'GET' && !path.startsWith('/api') && !/\.(xml|txt|png|ico|svg|js|css)$/.test(path)) {
       const ua = request.headers.get('user-agent') || '', ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
-      if (!/googlebot|bingbot|duckduckbot|applebot|twitterbot|facebookexternalhit|linkedinbot|slackbot|discordbot|telegrambot|whatsapp|petalbot|yandex/i.test(ua)) {
+      if (!GOOD_BOTS.test(ua)) {
         if (!ua || !request.headers.get('accept-language') || /curl|wget|python|requests|scrapy|aiohttp|httpx|go-http|okhttp|java\/|libwww|node-fetch|axios|undici|headless|phantom|selenium|playwright|puppeteer|scraper|crawler|spider|\bbot\b/i.test(ua)) return new Response('Acces refuse', { status: 403, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } });
         if (ip) {
           const RL = (globalThis.__rl ||= new Map()), n = Date.now(), a = (RL.get(ip) || []).filter((x) => n - x < 6e4);
@@ -592,6 +634,9 @@ export default {
           if (RL.size > 5e3) for (const [k, v] of RL) if (v[v.length - 1] < n - 6e4) RL.delete(k);
           if (a.length > 60) return new Response('Trop de requetes', { status: 429, headers: { 'retry-after': '60', 'content-type': 'text/plain', 'cache-control': 'no-store' } });
         }
+        // Contrôle JS (9 déc. 2026) : sans le cookie « pds » posé par le JS de challengePage(), on renvoie cette page.
+        // Les aspirateurs (en-têtes de Chrome imités, aucun JS) n'obtiennent plus que cette page vide.
+        if (!isAdmin(request, q) && !path.startsWith('/ph/') && !path.endsWith('.csv') && !(await pdsOk(request))) return challengePage();
       }
     }
     // Comptage des visites (9 déc. 2026) : un visiteur humain n'est compté que si son navigateur exécute la balise JS
@@ -610,7 +655,7 @@ export default {
           const RL = (globalThis.__rlpv ||= new Map()), n = Date.now(), a = (RL.get(ip) || []).filter((x) => n - x < 6e4);
           a.push(n); RL.set(ip, a);
           if (RL.size > 5e3) for (const [k, v] of RL) if (v[v.length - 1] < n - 6e4) RL.delete(k);
-          rec = !bot && !!request.headers.get('accept-language') && vpath.startsWith('/') && a.length <= 30;
+          rec = !bot && !!request.headers.get('accept-language') && vpath.startsWith('/') && a.length <= 20;
         }
         if (rec) {
           const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${ip}|${process.env.CRON_SECRET || ''}`));
@@ -645,7 +690,7 @@ export default {
       return new Response(ideasPage('https://' + url.host, q.get('ok') ? 'ok' : q.get('err') ? 'err' : ''), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
     }
     if (path === '/ideesdump') {
-      if (!process.env.CRON_SECRET || q.get('key') !== process.env.CRON_SECRET) return json({ error: 'unauthorized' }, 401);
+      if (!isAdmin(request, q)) return json({ error: 'unauthorized' }, 401);
       return json(await sql.query(`SELECT ts, idea, contact FROM ideas ORDER BY id DESC LIMIT 50`));
     }
     if (path === '/api/picks') return picksApi(q);
@@ -699,5 +744,5 @@ export default {
     if (path === '/sitemap.xml') return new Response(await sitemap(origin), { headers: { 'content-type': 'application/xml' } });
     if (path === '/robots.txt') return new Response(`User-agent: *\nAllow: /\nDisallow: /run\nSitemap: ${origin}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
     return html(notFound(), 404);
-  },
-};
+  }
+}

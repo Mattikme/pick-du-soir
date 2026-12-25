@@ -155,6 +155,9 @@ dialog.recherche::backdrop { background: rgb(5 7 12 / .72); }
 .carte > .sens { font-size: 19px; line-height: 1.25; }
 .carte > .sens svg { width: 13px; height: 13px; }
 .forme { font-size: 14px; line-height: 1.45; color: var(--mute); }
+.prix { font-size: 14px; line-height: 1.35; color: var(--mute); }
+.prix b { color: var(--ink); font-weight: 700; }
+.carte > .prix { margin-top: -8px; }
 .forme b { color: var(--ink); font-weight: 600; }
 .carte details { position: relative; z-index: 1; border-top: 1px solid var(--edge); margin: 0 0 -8px; padding-top: 2px; }
 .carte summary { min-height: 44px; font: 600 14px/1.3 var(--body); }
@@ -366,6 +369,17 @@ a.match:hover { background: #171E2A; }
 .courbe path { vector-effect: non-scaling-stroke; }
 .courbe .bout { position: absolute; left: var(--x, 100%); top: var(--y); width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: var(--ball); box-shadow: 0 0 0 2px var(--night); }
 .courbe .ord { position: absolute; left: calc(100% + 10px); top: var(--y); transform: translateY(-50%); font-size: 12px; line-height: 1; color: var(--mute); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Repère et bulle au survol ou au doigt, posés par assets/app.js sur les courbes qui ont data-points */
+.courbe .grille.zero { stroke: var(--line); }
+.courbe[data-points] { touch-action: pan-y; cursor: crosshair; }
+.courbe .vu { position: absolute; inset: 0; pointer-events: none; }
+.courbe .vu .trait { position: absolute; top: 0; bottom: 0; left: var(--x); border-left: 1px solid var(--line); }
+.courbe .bulle { position: absolute; z-index: 3; bottom: calc(100% + 6px); transform: translateX(-50%); padding: 6px 10px; border-radius: 8px; background: var(--card-3); white-space: nowrap; text-align: center; }
+.courbe .bulle b { display: block; font: 800 19px/1.1 var(--disp); }
+.courbe .bulle small { font-size: 13px; line-height: 1.3; color: var(--mute); }
+.simu { margin-top: 32px; align-items: start; }
+.simu figcaption { margin-bottom: 14px; }
+.simu .prose > :first-child { margin-top: 0; }
 .courbe-abs { display: flex; justify-content: space-between; margin: 8px 34px 0 0; font-size: 12px; line-height: 1.2; color: var(--mute); }
 .cumul { min-width: 0; }
 .cumul figcaption { margin-bottom: 10px; }
@@ -410,19 +424,20 @@ details[open] > summary::after { transform: translateY(4px) rotate(225deg); }
 .soiree > summary em { font-style: normal; font-size: 14px; color: var(--mute); min-width: 50px; text-align: right; }
 .soiree ul { padding: 0 0 14px; }
 .soiree li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 1px 12px; align-items: center; padding: 7px 0; }
-.soiree li > .etat { grid-row: span 2; }
+.soiree li > .etat { grid-row: 1 / 3; }
 .soiree li b { font: 600 15px/1.35 var(--body); }
 .soiree li .sens { grid-column: 2; grid-row: 2; font: 400 14px/1.35 var(--body); color: var(--mute); }
 .soiree li .val { grid-column: 3; grid-row: 1 / 3; font: 800 25px/1 var(--disp); text-align: right; }
 .soiree li .val.mot { font: 400 14px/1.3 var(--body); color: var(--mute); }
-.soiree li .cote { display: none; }
+.soiree li .cote { grid-column: 2; grid-row: 3; font-size: 13px; line-height: 1.35; color: var(--mute); }
+.soiree li .cote b { font: inherit; font-weight: 600; color: var(--ink); }
 @media (min-width: 720px) {
   .soiree li, .avec-cote .soiree li { grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.2fr) auto; }
   .avec-cote .soiree li { grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.2fr) 110px 70px; }
   .soiree li > .etat { grid-row: auto; }
   .soiree li .sens { grid-column: 3; grid-row: 1; }
   .soiree li .val { grid-column: -2; grid-row: 1; }
-  .avec-cote .soiree li .cote { display: block; grid-column: 4; grid-row: 1; text-align: right; font-size: 14px; color: var(--mute); }
+  .avec-cote .soiree li .cote { grid-column: 4; grid-row: 1; text-align: right; font-size: 14px; }
 }
 
 /* ---------- Listes de liens et podiums ---------- */

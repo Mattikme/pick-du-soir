@@ -3,11 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 process.env.DATABASE_URL ||= 'postgres://u:p@ep.test.local/db'; // lib/jobs.js crée son client à l'import ; la base et le réseau sont imités plus bas
-const { coteRetenue, agree, simuler, semaines, simulationBloc, importCotes, cotesSoir, cotesPubliees, N_MIN } = await import('../lib/cotes.js');
+const { coteRetenue, agree, simuler, semaines, simulationBloc, simulationHtml, importCotes, cotesSoir, cotesPubliees, cotesOn, N_MIN } = await import('../lib/cotes.js');
 
 const soir = { publiee: '2026-12-25 17:00:08+00', debut: '2026-12-26 01:00:00+00' };
 const premiere = (cote, bookmaker = 'Unibet', le = '2026-12-25T17:05:01+00:00') => ({ premiere: { cote, bookmaker, le } });
-const ligne = (day, ok, odds, o = {}) => ({ day, ok, odds, side: 'plus', ...o });
+const ligne = (day, ok, odds) => ({ day, ok, odds });
 
 test('une cote plausible, chez un opérateur agréé, entre la publication et le match est gardée', () => {
   assert.deepEqual(coteRetenue(premiere(1.62, 'PMU'), soir), { cote: 1.62, book: 'PMU', le: '2026-12-25T17:05:01.000Z' });
@@ -27,14 +27,14 @@ test('les noms des opérateurs agréés sont reconnus sous leurs écritures cour
 
 // ---------- écriture en base ----------
 // Base et réseau imités : on regarde ce qu'importCotes écrit
-function decor({ lignes = [], enBase = [], registre }) {
+function decor({ lignes = [], enBase = [], bilan = [], registre }) {
   const vu = { ecrit: [], lus: [] };
   globalThis.fetch = async (u, o) => {
     const rep = (x, status = 200) => new Response(typeof x === 'string' ? x : JSON.stringify(x), { status });
     if (!String(u).endsWith('/sql')) { vu.lus.push(new URL(u).hostname); return rep(...[registre(String(u))].flat()); }
     const { query, params } = JSON.parse(o.body);
     if (/UPDATE/.test(query)) vu.ecrit.push({ query, params });
-    return rep({ rows: /information_schema/.test(query) ? [{ n: 4 }] : /JOIN x_cards/.test(query) ? lignes : /WHERE odds IS NOT NULL/.test(query) ? enBase : [] });
+    return rep({ rows: /information_schema/.test(query) ? [{ n: 4 }] : /JOIN x_cards/.test(query) ? lignes : /WHERE odds IS NOT NULL/.test(query) ? enBase : /LEFT JOIN player_games/.test(query) ? bilan : [] });
   };
   return vu;
 }
@@ -67,26 +67,32 @@ test('import : après une longue panne, les anciennes lignes sont encore remplie
   assert.equal((await importCotes()).direct, 1); assert.equal(vu.ecrit[0].params[0], '2026-12-26');
 });
 
+const enregistree = (o = {}) => ({ day: '2027-01-10', pid: 7, name: 'Jamal Murray', gid: 'g1', stat: 'tpm', line: 2.5, side: 'plus', odds: 1.8, odds_book: 'Betclic', odds_at: '2027-01-10 17:02:01+00', odds_src: 'direct', ...o });
 test('affichage : la cote n\'apparaît que sur la ligne publiée, à l\'identique', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-02-01T18:00:00Z') }); // une autre date vide la mémoire de 10 minutes
-  decor({ enBase: [{ day: '2027-01-10', pid: 7, name: 'Jamal Murray', gid: 'g1', stat: 'tpm', thr: '2.5', side: 'plus', odds: '1.80', odds_book: 'Betclic', odds_at: '2027-01-10 17:02:01+00', odds_src: 'direct' }] });
-  const c = await cotesSoir('nba'), l = { game_id: 'g1', player_id: 7, stat: 'tpm', line: 2.5, side: 'plus' };
-  assert.equal(c(l), '<span class="ct">Meilleure cote <b>1,80</b> · Betclic · 18 h 02</span>');
-  for (const autre of [{ line: 3.5 }, { side: 'moins' }, { stat: 'pts' }, { game_id: 'g2' }]) assert.equal(c({ ...l, ...autre }), '');
-  assert.equal((await cotesSoir('nhl'))(l), '');
-  const r = await cotesPubliees(), i = { name: 'Jamal Murray', stat: 'tpm', thr: 2.5, side: 'plus' };
-  assert.equal(r('2027-01-10', i).texte, '1,80'); assert.equal(r('2027-01-10', 'Jamal Murray').book, 'Betclic');
-  assert.equal(r('2027-01-10', { ...i, side: undefined }), null, 'une série du même joueur n\'est pas sa ligne'); assert.equal(r('2027-01-11', i), null);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-02-01T18:00:00Z') }); // une autre date vide la mémoire de 4 minutes
+  decor({ enBase: [enregistree()] });
+  const c = await cotesSoir(), l = { game_id: 'g1', player_id: 7, stat: 'tpm', line: 2.5, side: 'plus' };
+  assert.equal(c(l), '<span class="prix">Meilleure cote <b>1,80</b> chez Betclic, relevée à 18h02</span>');
+  for (const autre of [{ line: 3.5 }, { side: 'moins' }, { stat: 'pts' }, { game_id: 'g2' }, { player_id: 8 }]) assert.equal(c({ ...l, ...autre }), '');
+  const r = await cotesPubliees();
+  assert.deepEqual(r('2027-01-10', 'Jamal Murray'), { texte: '1,80', book: 'Betclic', src: 'direct' }); assert.equal(r('2027-01-11', 'Jamal Murray'), null); assert.equal(r('2027-01-10', 'Autre Joueur'), null);
+});
+
+test('affichage : sans cote, ou base en panne, les pages restent sans cote', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-02-02T18:00:00Z') });
+  decor({}); assert.equal(await cotesPubliees(), null); assert.equal((await cotesSoir())({ game_id: 'g1' }), ''); assert.equal(await cotesOn(), false);
+  t.mock.timers.setTime(Date.parse('2027-02-03T18:00:00Z')); t.mock.method(console, 'error', () => {});
+  globalThis.fetch = async () => { throw new Error('base injoignable'); };
+  assert.equal(await cotesPubliees(), null); assert.equal(await cotesOn(), false);
 });
 
 // ---------- simulation ----------
 test('simulation : une unité par ligne, les lignes sans cote ne comptent pas', () => {
-  const s = simuler([ligne('2026-12-20', true, 1.5), ligne('2026-12-20', false, 2), ligne('2026-12-21', false, 1.8), ligne('2026-12-22', true, 2.1), ligne('2026-12-22', true, null), { day: '2026-12-22', ok: true, odds: 3, side: null }]);
-  assert.equal(s.jouees, 5); assert.equal(s.reussies, 3); assert.equal(s.n, 4); assert.equal(s.ok, 2); assert.equal(s.sans, 1);
+  const s = simuler([ligne('2026-12-20', true, 1.5), ligne('2026-12-20', false, 2), ligne('2026-12-21', false, 1.8), ligne('2026-12-22', true, 2.1), ligne('2026-12-22', true, null), ligne('2026-12-22', true, undefined)]);
+  assert.equal(s.n, 4); assert.equal(s.ok, 2); assert.equal(s.sans, 2);
   assert.ok(Math.abs(s.solde - (0.5 - 1 - 1 + 1.1)) < 1e-9);
-  assert.ok(Math.abs(s.moyenne - 1.85) < 1e-9); assert.equal(s.basse, 1.5); assert.equal(s.haute, 2.1); assert.ok(Math.abs(s.equilibre - 5 / 3) < 1e-9);
-  assert.ok(Math.abs(s.fixe(s.equilibre)) < 1e-9, 'solde nul à la cote d\'équilibre');
-  assert.deepEqual(s.jours.map((j) => j.day), ['2026-12-20', '2026-12-21', '2026-12-22']);
+  assert.ok(Math.abs(s.moyenne - 1.85) < 1e-9); assert.equal(s.basse, 1.5); assert.equal(s.haute, 2.1);
+  assert.deepEqual(s.jours.map((j) => [j.day, j.ok, j.n]), [['2026-12-20', 1, 2], ['2026-12-21', 0, 1], ['2026-12-22', 1, 1]]);
 });
 
 test('simulation : la plus forte baisse se mesure depuis le plus haut, pas depuis zéro', () => {
@@ -103,13 +109,21 @@ test('les semaines commencent le lundi et leurs soldes font le total', () => {
 const jour = (i) => new Date(Date.UTC(2026, 10, 14 + i)).toISOString().slice(0, 10), serie = (k, ok, odds = 1.6) => Array.from({ length: k }, (_, i) => ligne(jour(i), ok(i), odds));
 test('pas de solde affiché avant le nombre minimum de lignes', () => {
   const n = (k) => simulationBloc(simuler(serie(k, (i) => i % 3 > 0)));
-  assert.match(n(N_MIN - 1), /Quelle cote faudrait-il/); assert.match(n(N_MIN), /Simulation à cotes réelles/); assert.equal(simulationBloc(simuler([])), '');
+  assert.equal(n(N_MIN - 1), ''); assert.match(n(N_MIN), /Simulation à cotes réelles/); assert.equal(simulationBloc(simuler([])), '');
 });
 
 test('le texte suit le résultat, pertes comprises', () => {
   const bloc = (ok, odds) => simulationBloc(simuler(serie(60, ok, odds)));
   assert.match(bloc((i) => i % 3 > 0, 1.5), /ne prouve donc rien/); assert.match(bloc(() => true, 1.9), /sans garantir la suite/);
   const perdu = bloc(() => false, 1.6); assert.match(perdu, /cette perte dépasse/); assert.match(perdu, /−60,0/); assert.doesNotMatch(perdu, /NaN|Infinity|null|undefined/);
+});
+
+test('page Résultats : la simulation porte sur les lignes jouées du bilan, avec la cote de la même ligne', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-03-01T18:00:00Z') });
+  const lignes = Array.from({ length: 42 }, (_, i) => ({ day: jour(i), rank: 1, pid: 7, gid: `g${i}`, name: 'Jamal Murray', stat: 'pts', line: 20.5, p: 0.6, side: 'plus', slug: 'jamal-murray', minutes: i === 40 ? 0 : 30, pts: i % 2 ? 25 : 15, reb: 0, ast: 0, tpm: 0, stl: 0, blk: 0, lu: true }));
+  decor({ bilan: lignes, enBase: lignes.filter((_, i) => i !== 41).map((l) => enregistree({ day: l.day, gid: l.gid, odds: 2 })) });
+  const h = await simulationHtml(); // 42 lignes : 40 jouées avec une cote (20 réussies), une non jouée, une sans cote
+  assert.match(h, /20<i>\/40<\/i><small>50 %/); assert.match(h, /Solde fictif<\/dt><dd>0<small>unité/); assert.match(h, /1 ligne jouée sur 41 n'a pas de cote/);
 });
 
 // ---------- historique (etude/cotes.mjs) ----------

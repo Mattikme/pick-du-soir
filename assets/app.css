@@ -51,6 +51,8 @@ h3 { font: 700 17px/1.25 var(--body); }
 .lien:hover, .prose a:hover, .chapeau a:hover, .note a:hover { text-decoration-color: var(--ball); }
 .haut { padding-top: 20px; }
 .bloc { margin-top: 48px; }
+.bloc.serre { margin-top: 24px; }
+.cartes + .note, .rangees + .note { margin-top: 14px; }
 .titre { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; margin-bottom: 14px; }
 .titre + .note, .titre + .chapeau { margin: -6px 0 16px; }
 .titre .lien { font: 600 15px/1.4 var(--body); color: var(--mute); }
@@ -271,6 +273,8 @@ a.match:hover { background: #171E2A; }
 .table .lien-ligne { display: flex; align-items: center; gap: 12px; min-height: 40px; }
 .table .lien-ligne:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .table .lien-ligne b { font-weight: 600; }
+.table .forme-t { display: inline-flex; align-items: center; gap: 10px; }
+.table .court .sens { margin-top: 3px; font-size: 14px; font-weight: 500; }
 .table .actif { color: var(--ink); font-weight: 700; }
 .glisse { overflow-x: auto; margin: 0 calc(-1 * var(--marge)); padding: 0 var(--marge); }
 .court { display: none; } /* contenu réservé aux petits écrans */
@@ -300,10 +304,11 @@ a.match:hover { background: #171E2A; }
 .chiffres dd { font: 800 34px/1.15 var(--disp); }
 .chiffres dd i { font-style: normal; font-size: .62em; color: var(--mute); }
 .chiffres dd small { font: 400 14px/1.3 var(--body); color: var(--mute); margin-left: 7px; }
+.chiffres.deux { margin: 4px 0 20px; }
 @media (min-width: 720px) {
-  .chiffres { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
-  .chiffres > div:nth-child(n) { border-top: 0; padding: 16px 16px 16px 20px; border-left: 1px solid var(--edge); }
-  .chiffres > div:first-child { border-left: 0; padding-left: 0; }
+  .chiffres:not(.deux) { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .chiffres:not(.deux) > div:nth-child(n) { border-top: 0; padding: 16px 16px 16px 20px; border-left: 1px solid var(--edge); }
+  .chiffres:not(.deux) > div:first-child { border-left: 0; padding-left: 0; }
 }
 @media (min-width: 1000px) { .tete-bilan { grid-template-columns: 5fr 7fr; gap: 64px; align-items: end; } }
 

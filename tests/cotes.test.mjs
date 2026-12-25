@@ -46,3 +46,25 @@ test('pas de solde affiché avant le nombre minimum de lignes', () => {
   assert.match(simulationBloc(simuler(n(N_MIN - 1))), /Quelle cote faudrait-il/); assert.match(simulationBloc(simuler(n(N_MIN))), /Simulation à cotes réelles/);
   assert.equal(simulationBloc(simuler([])), '');
 });
+
+const { coteALaPublication, mots, trouverJoueur } = await import('../etude/cotes.mjs');
+const T = Date.parse('2026-12-01T17:00:00Z'), min = (m) => T + m * 6e4;
+
+test('historique : la plus haute cote en vigueur au premier passage après la publication', () => {
+  const series = { 'Unibet|1': [[min(-300), 1.5, true], [min(-10), 1.6, true], [min(60), 1.9, true]], 'PMU|1': [[min(-300), 1.55, true], [min(-5), 1.55, false]], 'Winamax|2': [[min(20), 2, true]] };
+  assert.deepEqual(coteALaPublication(series, T, min(400)), { cote: 1.6, book: 'Unibet', le: min(5) }); // ni la hausse d'après, ni la cote retirée, ni l'opérateur arrivé plus tard
+});
+
+test('historique : sans cote à la publication, on prend le premier passage qui en trouve une avant le match', () => {
+  const s = { 'PMU|1': [[min(42), 1.7, true]], 'Unibet|1': [[min(44), 1.75, true]] };
+  assert.deepEqual(coteALaPublication(s, T, min(400)), { cote: 1.75, book: 'Unibet', le: min(45) });
+  assert.equal(coteALaPublication(s, T, min(40)), null, 'une cote ouverte après le début du match ne compte pas');
+  assert.equal(coteALaPublication({}, T, min(400)), null);
+});
+
+test('historique : noms des joueurs', () => {
+  assert.deepEqual(mots('Jokic, Nikola'), mots('Nikola Jokić')); assert.deepEqual(mots('Porter Jr., Michael'), mots('Michael Porter Jr.')); assert.deepEqual(mots("Fox, De'Aaron"), mots("De'Aaron Fox"));
+  const j = (playerId, playerName) => ({ playerId, playerName }), sarr = j(1, 'Sarr, Alexandre'), curry = [j(2, 'Curry, Stephen'), j(3, 'Curry, Seth')];
+  assert.equal(trouverJoueur('Alex Sarr', [sarr], [sarr]), 1); assert.equal(trouverJoueur('S. Curry', curry, curry), null, 'deux candidats : personne');
+  assert.equal(trouverJoueur('Stephen Curry', curry, curry), 2); assert.equal(trouverJoueur('Inconnu Total', curry, curry), null);
+});

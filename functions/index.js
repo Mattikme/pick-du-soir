@@ -1,35 +1,38 @@
-// Point d'entrée Neon Function : robot de stats + API publique des picks
-import { homePage, playerPage, playersIndex, ideasPage, roadmapPage, classementPage, NEWS_LIST, sitemap, notFound, visualPage, nbaVisual, dayFR, page, algoPage, tc, hourFR } from '../lib/site.js';
+// Point d'entrée de la fonction Neon : tâches planifiées, publications sur X et outils protégés. Le site public est dans lib/web.js.
+import { NEWS_LIST, visualPage, nbaVisual } from '../lib/site.js';
+import { dayFR, hourFR, tc } from '../lib/format.js';
 import { renderNews, renderPng, tweetText, recapText, xUpload, xTweet, xMe, xMetrics, xPollVotes } from '../lib/xpost.js';
 import { usDate } from '../lib/ttfl.js';
 import { STATS } from '../lib/trends.js';
-import { fiabilitePage, fiabiliteCsv } from '../lib/fiabilite.js';
-import { nhlHome, nhlPlayer, nhlVisual, nhlVisualSource } from '../lib/nhl-site.js';
-import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, renderBilanPds, recapTweet, renderSingle, pollTweet, pollAnswerTweet, isStar, algoTweet, weekTweet, renderWeek } from '../lib/xcards.js';
+import { nhlVisual, nhlVisualSource } from '../lib/nhl-site.js';
+import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, renderBilanPds, recapTweet, pollTweet, pollAnswerTweet, isStar, algoTweet, weekTweet, renderWeek } from '../lib/xcards.js';
 import { frenchNight, frWorth, frOrder, frTweet, renderFr, ttflTop, ttflTweet, renderTtfl, club, nightOf } from '../lib/xfans.js';
 import { syncLineups } from '../lib/lineups.js';
 import { algoRows, algoTables, settled, lineText } from '../lib/algo.js';
 import { fr1, statName, won } from '../lib/lignes.js';
-import { matchPage, saveLines } from '../lib/match-pages.js';
-import { programmePage } from '../lib/programme.js';
-import { teamPage } from '../lib/team-pages.js';
-import { withAds, adsTxt } from '../lib/ads.js';
-import { legalPage } from '../lib/legal.js';
+import { saveLines } from '../lib/lignes-figees.js';
 import { NHL_TEAMS } from '../lib/nhl.js';
 import { nhlSchedule, nhlPending, nhlRosters, nhlInjuries, nhlTrends, nhlBootstrap, nhlBackfill } from '../lib/nhl.js';
-import { syncSchedule, ingestPending, backfill, syncInjuries, buildPicks, buildTrends, bootstrap, log, sql } from '../lib/jobs.js';
+import { syncSchedule, ingestPending, backfill, syncInjuries, buildTrends, bootstrap, log, sql } from '../lib/jobs.js';
+import { carte } from '../lib/cartes.js';
+import { isAdmin } from '../lib/acces.js';
+import { web, controle, enTetes } from '../lib/web.js';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...headers } });
 
-async function nhlDaily() {
+// Étapes indépendantes : une étape en panne n'arrête pas les suivantes
+async function etapes(liste) {
   const r = {};
-  for (const [k, f] of [['schedule', () => nhlSchedule()], ['boxscores', () => nhlPending(80)], ['roster', nhlRosters], ['injuries', nhlInjuries], ['trends', () => nhlTrends()]]) {
-    try { r[k] = await f(); } catch (e) { r[k] = { error: String(e).slice(0, 200) }; }
-  }
+  for (const [k, f] of liste) { try { r[k] = await f(); } catch (e) { r[k] = { error: String(e).slice(0, 200) }; } }
   return r;
 }
-
+const nhlDaily = () => etapes([['schedule', () => nhlSchedule()], ['boxscores', () => nhlPending(80)], ['roster', nhlRosters], ['injuries', nhlInjuries], ['trends', () => nhlTrends()]]);
+// Une étape NBA en panne : la tâche finit en erreur, avec le détail, pour que Neon la relance
+function verifier(out) {
+  const pannes = Object.keys(out).filter((k) => out[k]?.error);
+  if (pannes.length) throw Object.assign(new Error(`étapes en panne : ${pannes.join(', ')}`), { detail: out });
+}
 
 // ---- Horaire adaptatif : on teste plusieurs créneaux (heure de Paris), on mesure, on garde le meilleur ----
 const SLOTS = ['17:00', '19:00', '20:30', '22:00'];
@@ -485,20 +488,22 @@ async function freezeLines() {
   return out;
 }
 
+// Durées de conservation annoncées sur /confidentialite
+async function menage() {
+  await sql.query(`DELETE FROM page_views WHERE day < current_date - 395`);
+  await sql.query(`UPDATE ideas SET vh = NULL WHERE vh IS NOT NULL AND ts < now() - interval '1 day'`);
+  await sql.query(`DELETE FROM ideas WHERE ts < now() - interval '12 months'`);
+  return { ok: true };
+}
+
 async function runJob(job, q) {
   const out = {};
-  if (job === 'daily') {            // matin (heure FR) : résultats de la nuit + picks
-    out.schedule = await syncSchedule();
-    out.boxscores = await ingestPending(80);
-    out.injuries = await syncInjuries();
-    out.trends = await buildTrends();
-    out.nhl = await nhlDaily();
-    out.lines = await freezeLines();
-  } else if (job === 'evening') {   // avant les matchs : blessures à jour + séries recalculées
-    out.injuries = await syncInjuries();
-    out.trends = await buildTrends();
-    out.nhl = { injuries: await nhlInjuries(), trends: await nhlTrends() };
-    out.lines = await freezeLines();
+  if (job === 'daily') {            // matin (heure FR) : calendrier, résultats de la nuit, absents, séries, lignes
+    Object.assign(out, await etapes([['schedule', syncSchedule], ['boxscores', () => ingestPending(80)], ['injuries', syncInjuries], ['trends', () => buildTrends()], ['nhl', nhlDaily], ['lines', freezeLines], ['menage', menage]]));
+    verifier(out);
+  } else if (job === 'evening') {   // avant les matchs : absents à jour, séries et lignes recalculées
+    Object.assign(out, await etapes([['injuries', syncInjuries], ['trends', () => buildTrends()], ['nhl', () => etapes([['injuries', nhlInjuries], ['trends', () => nhlTrends()]])], ['lines', freezeLines]]));
+    verifier(out);
   }
   else if (job === 'lines') out.lines = await freezeLines();
   else if (job === 'nhlboot') Object.assign(out, await nhlBootstrap());
@@ -509,25 +514,15 @@ async function runJob(job, q) {
   else if (job === 'boxscores') out.boxscores = await ingestPending(+q.get('limit') || 60);
   else if (job === 'backfill') out.backfill = await backfill(+q.get('season'), +q.get('from'), +q.get('to'));
   else if (job === 'injuries') out.injuries = await syncInjuries();
-  else if (job === 'picks') out.picks = await buildPicks(q.get('date') || undefined);
   else if (job === 'trends') out.trends = await buildTrends(q.get('date') || undefined);
   else if (job === 'pagecheck') {   // rend les pages principales et note leur taille (contrôle)
-    const o = 'https://check', e = new URLSearchParams();
-    out.home = (await homePage(o, e)).length;
-    for (const st of ['pts', 'reb', 'pra']) out['home_' + st] = (await homePage(o, new URLSearchParams({ stat: st }))).length;
-    const top = await sql.query(`SELECT p.slug FROM trends t JOIN players p ON p.id = t.player_id ORDER BY t.day DESC, t.rank LIMIT 3`);
-    for (const { slug } of top) for (const st of ['pts', 'ast', 'tpm']) out[slug + '_' + st] = (await playerPage(slug, o, new URLSearchParams({ stat: st })))?.length || 0;
-    out.players = (await playersIndex(o)).length; out.players_nhl = (await playersIndex(o, new URLSearchParams({ sport: 'nhl' }))).length;
-    out.nhl_home = (await nhlHome(o, e)).length;
-    out.nhl_vis = (await nhlVisual(o, e)).length;
-    const nt = await sql.query(`SELECT p.slug FROM nhl_trends t JOIN nhl_players p ON p.id = t.player_id ORDER BY t.day DESC, t.rank LIMIT 2`);
-    for (const { slug } of nt) for (const st of ['g', 'p']) out['nhl_' + slug + '_' + st] = (await nhlPlayer(slug, o, new URLSearchParams({ stat: st })))?.length || 0;
+    const [j] = await sql.query(`SELECT slug FROM players ORDER BY last_game_date DESC NULLS LAST LIMIT 1`), [h] = await sql.query(`SELECT slug FROM nhl_players WHERE on_roster ORDER BY last_game_date DESC NULLS LAST LIMIT 1`);
+    Object.assign(out, await controle(['/', '/algo', '/fiabilite', '/matchs-nba-ce-soir', '/joueurs', '/joueurs?sport=nhl', '/classement', '/classement?l=nhl', '/nhl', '/equipe/celtics', '/nhl/equipe/kraken', ...(j ? [`/joueur/${j.slug}`] : []), ...(h ? [`/nhl/joueur/${h.slug}`] : [])]));
   }
   else if (job === 'xtick') out.x = await xTick();
   else if (/^xcards-(nba|nhl)$/.test(job)) out.cards = await xCards(job.slice(7), q.get('post') !== '1', q.get('set') || undefined);
   else if (job === 'xplan') { await xTables(); for (const lg of ['nba', 'nhl']) { const src = lg === 'nba' ? await nbaVisual() : await nhlVisualSource(); out[lg] = { day: src.day, first: src.top.map((r) => r.start).sort()[0], ...(await chooseSlot(lg, src)) }; } }
   else if (/^xrecap-(nba|nhl)$/.test(job)) { await xTables(); out.recap = await xRecap(job.slice(7), q.get('post') !== '1'); }
-  else if (job === 'gsettle') { out.defi = await (await import('../lib/game.js')).settleGame(); }
   else if (job === 'xpoll') { out.poll = await xPoll(q.get('post') !== '1'); }
   else if (job === 'xfr') { out.fr = await xFrench(q.get('post') !== '1', q.get('day')); }      // aperçu d'une autre date : &day=AAAA-MM-JJ
   else if (job === 'xttfl') { out.ttfl = await xTtfl(q.get('post') !== '1', q.get('day')); }
@@ -546,286 +541,66 @@ async function runJob(job, q) {
   return out;
 }
 
-async function picksApi(q) {
-  const date = q.get('date');
-  const rows = await sql.query(
-    `WITH d AS (SELECT coalesce($1::date, (SELECT max(pick_date) FROM picks)) AS day)
-     SELECT p.pick_date::text AS date, p.rank, pl.name, pl.slug, t.tricode AS team, o.tricode AS opp,
-            (g.home_team_id = pl.team_id) AS home, g.start_utc, p.projected, p.reason
-     FROM picks p JOIN d ON p.pick_date = d.day
-     JOIN players pl ON pl.id = p.player_id
-     JOIN games g ON g.id = p.game_id
-     LEFT JOIN teams t ON t.id = pl.team_id
-     LEFT JOIN teams o ON o.id = CASE WHEN g.home_team_id = pl.team_id THEN g.away_team_id ELSE g.home_team_id END
-     ORDER BY p.rank`, [date || null]);
-  return json({ date: rows[0]?.date || date || null, picks: rows }, 200, { 'cache-control': 'public, max-age=300' });
+// ---------- outils protégés (clé d'administration) ----------
+async function audience() {
+  const depuis = `FROM page_views WHERE NOT bot AND day >= current_date - 7 GROUP BY 1 ORDER BY vues DESC`;
+  await sql.query(`ALTER TABLE page_views ADD COLUMN IF NOT EXISTS src text`);
+  const [days, pages, refs, campagnes] = await Promise.all([
+    sql.query(`SELECT day::text, count(*)::int AS vues, count(DISTINCT ih)::int AS visiteurs FROM page_views WHERE NOT bot AND ih IS NOT NULL GROUP BY day ORDER BY day DESC LIMIT 14`),
+    sql.query(`SELECT path, count(*)::int AS vues ${depuis} LIMIT 15`),
+    sql.query(`SELECT coalesce(ref, 'direct') AS source, count(*)::int AS vues ${depuis} LIMIT 10`),
+    sql.query(`SELECT src AS campagne, count(*)::int AS vues, count(DISTINCT ih)::int AS visiteurs FROM page_views WHERE NOT bot AND src IS NOT NULL AND day >= current_date - 30 GROUP BY 1 ORDER BY vues DESC LIMIT 20`),
+  ]);
+  return { days, pages, refs, campagnes };
 }
-
-let visCache = { t: 0, html: '' };
-// Balise de comptage : envoyée seulement par un vrai navigateur qui exécute le JS (pas les aspirateurs ni les navigateurs pilotés)
-const PV_JS = `<script>(function(){try{if(navigator.webdriver)return;var b=JSON.stringify({p:location.pathname,r:document.referrer});if(!(navigator.sendBeacon&&navigator.sendBeacon('/pv',b)))fetch('/pv',{method:'POST',body:b,keepalive:true})}catch(e){}})()</script>`;
-// Graphique des visiteurs uniques par jour (30 derniers jours), en SVG dans le pied de page
-function visChart(rows) {
-  if (!rows.length) return '';
-  const W = 300, H = 64, gap = 2, bw = (W - gap * (rows.length - 1)) / rows.length, max = Math.max(1, ...rows.map((r) => r.n));
-  const fr = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-  const bars = rows.map((r, i) => { const h = r.n ? Math.max(2, (r.n / max) * (H - 4)) : 1; const last = i === rows.length - 1;
-    return `<rect x="${(i * (bw + gap)).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="var(--ball)" opacity="${last ? 1 : r.n ? 0.75 : 0.2}"><title>${fr(r.day)} : ${r.n} visiteur${r.n > 1 ? 's' : ''}</title></rect>`; }).join('');
-  return `<figure class="vchart"><figcaption>Visiteurs par jour, 30 derniers jours (max ${max})</figcaption><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Visiteurs par jour sur 30 jours, maximum ${max}">${bars}</svg><div class="vaxis"><span>${fr(rows[0].day)}</span><span>aujourd'hui</span></div></figure>`;
-}
-async function withVis(body) {
-  if (Date.now() - visCache.t > 60000) {
-    try {
-      const [d] = await sql.query(`SELECT count(DISTINCT ih)::int AS n FROM page_views WHERE NOT bot AND ih IS NOT NULL AND day = current_date`);
-      const [m] = await sql.query(`SELECT count(DISTINCT ih)::int AS n FROM page_views WHERE NOT bot AND ih IS NOT NULL AND day >= date_trunc('month', current_date)`);
-      let chart = '';
-      try { chart = visChart(await sql.query(`SELECT s.day::date::text AS day, count(DISTINCT v.ih)::int AS n FROM generate_series(current_date - 29, current_date, interval '1 day') s(day)
-        LEFT JOIN page_views v ON v.day = s.day::date AND NOT v.bot AND v.ih IS NOT NULL GROUP BY s.day ORDER BY s.day`)); } catch { chart = ''; }
-      visCache = { t: Date.now(), html: `<span>👀 ${d.n} visiteur${d.n > 1 ? 's' : ''} aujourd'hui</span><span>📅 ${m.n} ce mois-ci</span>${chart}` };
-    } catch { visCache = { t: Date.now(), html: '' }; }
-  }
-  return body.replace('<!--VIS-->', visCache.html);
-}
-
-// Robots autorisés (moteurs, aperçus de liens, contrôle du réentraînement)
-const GOOD_BOTS = /googlebot|google-inspectiontool|googleother|mediapartners-google|adsbot-google|storebot-google|bingbot|duckduckbot|applebot|twitterbot|facebookexternalhit|linkedinbot|slackbot|discordbot|telegrambot|whatsapp|petalbot|yandex|pickdusoirverif/i;
-// Accès admin : en-tête x-admin-key (ou Authorization: Bearer), ?key= encore accepté ; comparaison à temps constant
-function isAdmin(request, q) {
-  const k = process.env.CRON_SECRET; if (!k) return false;
-  const g = request.headers.get('x-admin-key') || (request.headers.get('authorization') || '').replace(/^Bearer /, '') || q.get('key') || '';
-  if (g.length !== k.length) return false;
-  let r = 0; for (let i = 0; i < k.length; i++) r |= g.charCodeAt(i) ^ k.charCodeAt(i);
-  return r === 0;
-}
-// Jeton du contrôle JS : change chaque jour (UTC), celui de la veille reste valable
-async function pdsToken(day) {
-  const T = (globalThis.__pdst ||= {}); if (T[day]) return T[day];
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`pds|${day}|${process.env.CRON_SECRET || ''}`));
-  return (T[day] = [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join(''));
-}
-async function pdsOk(request) {
-  const m = (request.headers.get('cookie') || '').match(/(?:^|;\s*)pds=([0-9a-f]{16})/); if (!m) return false;
-  const n = Date.now(), d0 = new Date(n).toISOString().slice(0, 10), d1 = new Date(n - 864e5).toISOString().slice(0, 10);
-  return m[1] === (await pdsToken(d0)) || m[1] === (await pdsToken(d1));
-}
-async function challengePage() {
-  const t = [...(await pdsToken(new Date().toISOString().slice(0, 10)))].reverse().join('');
-  return new Response(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Pick du Soir</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0D1020;color:#fff;font:16px system-ui,sans-serif;text-align:center}</style></head><body><p id="m">Chargement…</p><noscript><p>Activez JavaScript pour accéder à Pick du Soir.</p></noscript><script>(function(){var m=document.getElementById('m');try{if(navigator.webdriver)return;var t='${t}'.split('').reverse().join('');document.cookie='pds='+t+';path=/;max-age=172800;samesite=lax;secure';if(document.cookie.indexOf('pds='+t)<0||sessionStorage.getItem('pdsr')){m.textContent='Activez les cookies pour accéder à Pick du Soir.';sessionStorage.removeItem('pdsr');return}sessionStorage.setItem('pdsr','1');location.reload()}catch(e){m.textContent='Activez les cookies pour accéder à Pick du Soir.'}})()</script></body></html>`, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
-}
-// En-têtes de sécurité ajoutés à toutes les réponses
-function secHeaders(res) {
-  try {
-    const h = res.headers;
-    h.set('x-content-type-options', 'nosniff');
-    h.set('referrer-policy', 'strict-origin-when-cross-origin');
-    h.set('strict-transport-security', 'max-age=31536000');
-    h.set('permissions-policy', 'camera=(), microphone=(), geolocation=()');
-    if (!h.has('x-frame-options')) h.set('x-frame-options', 'SAMEORIGIN');
-  } catch {}
-  return res;
-}
-
-export default {
-  async fetch(request) { return secHeaders(await handle(request)); },
+const png = (corps, cache, h = {}) => new Response(corps, { headers: { 'content-type': 'image/png', 'cache-control': cache, ...h } });
+const page = (corps) => new Response(corps, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+const OUTILS = {
+  '/run': async (q) => {
+    const job = q.get('job') || 'daily';
+    try { const out = await runJob(job, q); await log(job, true, out); return json({ ok: true, job, ...out }); } catch (e) {
+      await log(job, false, { error: String(e), ...e.detail }).catch(() => {});
+      return json({ ok: false, job, error: String(e), ...e.detail }, 500);
+    }
+  },
+  '/stats': async () => json(await audience()),
+  '/ideesdump': async () => json(await sql.query(`SELECT ts, idea, contact FROM ideas ORDER BY id DESC LIMIT 50`)),
+  '/xpng': async (q) => { const src = q.get('league') === 'nhl' ? await nhlVisualSource() : await nbaVisual(); src.dateTxt = dayFR(src.day); return png(await renderPng(src, 'post'), 'no-store'); },
 };
 
 async function handle(request) {
-  {
-    const url = new URL(request.url);
-    const q = url.searchParams;
-    const path = url.pathname.replace(/\/+$/, '') || '/';
+  const url = new URL(request.url), q = url.searchParams, path = url.pathname.replace(/\/+$/, '') || '/', admin = isAdmin(request, q);
 
-    // Déclencheurs planifiés Neon : POST /cron/<job>
-    if (request.method === 'POST' && path.startsWith('/cron/')) {
-      if (!request.headers.get('x-neon-trigger-invocation-id')) return json({ error: 'forbidden' }, 403);
-      const job = path.slice(6);
-      try {
-        const out = await runJob(job, q);
-        await log(job, true, out);
-        console.log(`cron ${job} ok`, JSON.stringify(out));
-        return json({ ok: true, job, ...out });
-      } catch (e) {
-        await log(job, false, { error: String(e) }).catch(() => {});
-        console.error(`cron ${job} failed`, e);
-        return json({ ok: false, error: String(e) }, 500);
-      }
+  // Déclencheurs planifiés Neon : POST /cron/<tâche>
+  if (request.method === 'POST' && path.startsWith('/cron/')) {
+    if (!request.headers.get('x-neon-trigger-invocation-id')) return json({ error: 'forbidden' }, 403);
+    const job = path.slice(6);
+    try {
+      const out = await runJob(job, q);
+      await log(job, true, out);
+      console.log(`cron ${job} ok`, JSON.stringify(out));
+      return json({ ok: true, job, ...out });
+    } catch (e) {
+      await log(job, false, { error: String(e), ...e.detail }).catch(() => {});
+      console.error(`cron ${job} failed`, e);
+      return json({ ok: false, error: String(e) }, 500);
     }
-
-    // Photos des joueurs servies depuis notre domaine (nécessaire pour les effets WebGL)
-    const ph = path.match(/^\/ph\/(nba|nhl)\/(?:([A-Z]{2,3})\/)?(\d{3,9})\.png$/);
-    if (ph) {
-      const urls = ph[1] === 'nba' ? [`https://cdn.nba.com/headshots/nba/latest/1040x760/${ph[3]}.png`] : [`https://assets.nhle.com/mugs/nhl/latest/${ph[3]}.png`, ...(ph[2] ? [`https://assets.nhle.com/mugs/nhl/20252026/${ph[2]}/${ph[3]}.png`] : [])];
-      for (const u of urls) {
-        const r = await fetch(u).catch(() => null);
-        if (r && r.ok) return new Response(r.body, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=604800, immutable', 'access-control-allow-origin': '*' } });
-      }
-      return new Response('not found', { status: 404 });
-    }
-
-    // Lancement manuel protégé : GET /run?job=...&key=...
-    if (path === '/run') {
-      if (!isAdmin(request, q)) return json({ error: 'unauthorized' }, 401);
-      const job = q.get('job') || 'daily';
-      try {
-        const out = await runJob(job, q);
-        await log(job, true, out);
-        return json({ ok: true, job, ...out });
-      } catch (e) {
-        await log(job, false, { error: String(e) }).catch(() => {});
-        return json({ ok: false, job, error: String(e) }, 500);
-      }
-    }
-
-    // Recherche de joueur : GET /api/search?q=...
-    if (path === '/api/search') {
-      const s = (q.get('q') || '').trim().slice(0, 40);
-      if (s.length < 2) return json([]);
-      const pat = '%' + s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[%_]/g, '') + '%';
-      const [nba, nhl] = await Promise.all([
-        sql.query(`SELECT p.name, p.slug, t.tricode AS team FROM players p LEFT JOIN teams t ON t.id = p.team_id
-                   WHERE p.last_game_date >= current_date - 400 AND (lower(p.slug) LIKE replace($1, ' ', '-') OR lower(p.name) LIKE $1)
-                   ORDER BY p.last_game_date DESC NULLS LAST LIMIT 6`, [pat]),
-        sql.query(`SELECT DISTINCT ON (slug) name, slug, team FROM nhl_players WHERE (lower(slug) LIKE replace($1, ' ', '-') OR lower(name) LIKE $1)
-                   ORDER BY slug, on_roster DESC, last_game_date DESC NULLS LAST LIMIT 6`, [pat]),
-      ]);
-      const out = [...nba.map((r) => ({ name: r.name, team: r.team, sport: 'nba', url: `/joueur/${r.slug}` })), ...nhl.map((r) => ({ name: r.name, team: r.team, sport: 'nhl', url: `/nhl/joueur/${r.slug}` }))].slice(0, 8);
-      return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=600' } });
-    }
-
-    // Aperçu protégé du visuel X : GET /xpng?league=nba&key=...
-    if (path === '/xpng') {
-      if (!isAdmin(request, q)) return json({ error: 'unauthorized' }, 401);
-      const src = q.get('league') === 'nhl' ? await nhlVisualSource() : await nbaVisual();
-      src.dateTxt = dayFR(src.day);
-      return new Response(await renderPng(src, 'post'), { headers: { 'content-type': 'image/png', 'cache-control': 'no-store' } });
-    }
-    if (path === '/stats') {
-      if (!isAdmin(request, q)) return json({ error: 'unauthorized' }, 401);
-      const days = await sql.query(`SELECT day::text, count(*)::int AS vues, count(DISTINCT ih)::int AS visiteurs FROM page_views WHERE NOT bot AND ih IS NOT NULL GROUP BY day ORDER BY day DESC LIMIT 14`);
-      const pages = await sql.query(`SELECT path, count(*)::int AS vues FROM page_views WHERE NOT bot AND day >= current_date - 7 GROUP BY path ORDER BY vues DESC LIMIT 15`);
-      const refs = await sql.query(`SELECT coalesce(ref,'direct') AS source, count(*)::int AS vues FROM page_views WHERE NOT bot AND day >= current_date - 7 GROUP BY 1 ORDER BY vues DESC LIMIT 10`);
-      return json({ days, pages, refs });
-    }
-    // Anti-scraping (20 nov. 2026) : clients automatisés évidents refusés (403), puis limite de 60 pages/minute par adresse (429)
-    if (request.method === 'GET' && !path.startsWith('/api') && !/\.(xml|txt|png|ico|svg|js|css)$/.test(path)) {
-      const ua = request.headers.get('user-agent') || '', ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
-      if (!GOOD_BOTS.test(ua)) {
-        if (!ua || !request.headers.get('accept-language') || /curl|wget|python|requests|scrapy|aiohttp|httpx|go-http|okhttp|java\/|libwww|node-fetch|axios|undici|headless|phantom|selenium|playwright|puppeteer|scraper|crawler|spider|\bbot\b/i.test(ua)) return new Response('Acces refuse', { status: 403, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } });
-        if (ip) {
-          const RL = (globalThis.__rl ||= new Map()), n = Date.now(), a = (RL.get(ip) || []).filter((x) => n - x < 6e4);
-          a.push(n); RL.set(ip, a);
-          if (RL.size > 5e3) for (const [k, v] of RL) if (v[v.length - 1] < n - 6e4) RL.delete(k);
-          if (a.length > 60) return new Response('Trop de requetes', { status: 429, headers: { 'retry-after': '60', 'content-type': 'text/plain', 'cache-control': 'no-store' } });
-        }
-        // Contrôle JS (9 déc. 2026) : sans le cookie « pds » posé par le JS de challengePage(), on renvoie cette page.
-        // Les aspirateurs (en-têtes de Chrome imités, aucun JS) n'obtiennent plus que cette page vide.
-        if (!isAdmin(request, q) && !path.startsWith('/ph/') && !path.endsWith('.csv') && !(await pdsOk(request))) return challengePage();
-      }
-    }
-    // Comptage des visites (9 déc. 2026) : un visiteur humain n'est compté que si son navigateur exécute la balise JS
-    // (POST /pv, voir PV_JS). Les GET ne servent plus qu'à noter les robots déclarés : les aspirateurs qui se font
-    // passer pour Chrome (une page par adresse IP, aucun JS) ne gonflent plus le compteur.
-    const pvBeacon = request.method === 'POST' && path === '/pv';
-    if (pvBeacon || (request.method === 'GET' && !path.startsWith('/api') && !/\.(xml|txt|png|ico|svg|js|css)$/.test(path))) {
-      try {
-        const ua = request.headers.get('user-agent') || '';
-        const bot = !ua || /bot|crawl|spider|slurp|preview|facebookexternal|curl|python|node|headless|monitor|uptime|go-http/i.test(ua);
-        const ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
-        let vpath = path, refRaw = request.headers.get('referer') || '', rec = bot;
-        if (pvBeacon) {
-          let b = {}; try { b = JSON.parse((await request.text()).slice(0, 600) || '{}'); } catch {}
-          vpath = String(b.p || '').slice(0, 200); refRaw = String(b.r || '');
-          const RL = (globalThis.__rlpv ||= new Map()), n = Date.now(), a = (RL.get(ip) || []).filter((x) => n - x < 6e4);
-          a.push(n); RL.set(ip, a);
-          if (RL.size > 5e3) for (const [k, v] of RL) if (v[v.length - 1] < n - 6e4) RL.delete(k);
-          rec = !bot && !!request.headers.get('accept-language') && vpath.startsWith('/') && a.length <= 20;
-        }
-        if (rec) {
-          const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${ip}|${process.env.CRON_SECRET || ''}`));
-          const vh = [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
-          let ref = null; try { ref = new URL(refRaw).host || null; } catch {}
-          if (ref && ref.endsWith(url.host.replace(/^www\./, ''))) ref = null;
-          if (!globalThis.__pv) { // tables vérifiées une seule fois par instance (économise des requêtes)
-            await sql.query(`CREATE TABLE IF NOT EXISTS page_views (id bigserial PRIMARY KEY, ts timestamptz DEFAULT now(), day date DEFAULT current_date, path text, ref text, vh text, bot boolean)`);
-            await sql.query(`ALTER TABLE page_views ADD COLUMN IF NOT EXISTS ih text`);
-            await sql.query(`ALTER TABLE page_views ADD COLUMN IF NOT EXISTS ua text`);
-            globalThis.__pv = 1;
-          }
-          await sql.query(`INSERT INTO page_views (path, ref, vh, bot, ih, ua) VALUES ($1,$2,$3,$4,$3,$5)`, [vpath, ref, vh, bot, ua.slice(0, 160)]);
-        }
-      } catch (e) { console.error('views', String(e).slice(0, 120)); }
-      if (pvBeacon) return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
-    }
-    // Défi du soir arrêté (14 nov. 2026) : ses pages renvoient vers les lignes du soir. Le code du jeu reste dans lib/game.js.
-    if (path === '/defi' || path.startsWith('/defi/') || path === '/collection' || path === '/album') return new Response(null, { status: 302, headers: { location: '/algo' } });
-    if (path === '/idees') {
-      await sql.query(`CREATE TABLE IF NOT EXISTS ideas (id bigserial PRIMARY KEY, ts timestamptz DEFAULT now(), idea text, contact text, vh text)`);
-      if (request.method === 'POST') {
-        const f = await request.formData(); const idea = String(f.get('idea') || '').trim(), contact = String(f.get('contact') || '').trim().slice(0, 120);
-        const ok = !f.get('site') && idea.length >= 10 && idea.length <= 500;
-        if (ok) {
-          const ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
-          const [n] = await sql.query(`SELECT count(*)::int AS n FROM ideas WHERE vh = $1 AND ts > now() - interval '1 hour'`, [ip.slice(0, 64)]);
-          if (n.n < 3) await sql.query(`INSERT INTO ideas (idea, contact, vh) VALUES ($1,$2,$3)`, [idea, contact || null, ip.slice(0, 64)]);
-        }
-        return new Response(null, { status: 303, headers: { location: ok ? '/idees?ok=1' : '/idees?err=1' } });
-      }
-      return new Response(ideasPage('https://' + url.host, q.get('ok') ? 'ok' : q.get('err') ? 'err' : ''), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
-    }
-    if (path === '/ideesdump') {
-      if (!isAdmin(request, q)) return json({ error: 'unauthorized' }, 401);
-      return json(await sql.query(`SELECT ts, idea, contact FROM ideas ORDER BY id DESC LIMIT 50`));
-    }
-    if (path === '/api/picks') return picksApi(q);
-
-    const origin = 'https://' + url.host;
-    const html = async (body, status = 200) => new Response(await withAds((await withVis(body)).replace('</body>', PV_JS + '</body>')), { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' } });
-    if (path === '/') return html(await homePage(origin, q));
-    if (path === '/algo') return q.get('sport') === 'nhl' ? new Response(null, { status: 301, headers: { location: '/algo' } }) : html(await algoPage(origin, q));
-    if (path === '/matchs-nhl-ce-soir' || path.startsWith('/nhl/match/')) return new Response(null, { status: 301, headers: { location: '/nhl' } }); // lignes NHL arrêtées
-    if (path === '/mentions-legales' || path === '/confidentialite') return html(await legalPage(path, origin));
-    if (path === '/ads.txt') return new Response(await adsTxt(), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
-    if (path === '/roadmap') return html(roadmapPage(origin));
-    if (path === '/classement') return html(await classementPage(origin, q));
-    if (path === '/fiabilite') return html(await fiabilitePage(origin));
-    const mc = path.match(/^\/carte\/(nba|nhl)\/([a-z0-9-]+)\.png$/);
-    if (mc) {
-      const src = mc[1] === 'nba' ? await nbaVisual() : await nhlVisualSource();
-      const want = url.searchParams.get('stat');
-      const c = src.cards.filter((x) => x.slug === mc[2]).sort((a, b) => (b.stat === want) - (a.stat === want) || b.l10 / b.n10 - a.l10 / a.n10)[0];
-      if (!c) return new Response('Pas de série ce soir pour ce joueur.', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
-      try { await loadHist(sql, mc[1], [c], STATS); } catch {}
-      const png = await renderSingle(c, 'pts');
-      return new Response(png, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=900', 'content-disposition': `inline; filename="pickdusoir-${mc[2]}.png"` } });
-    }
-    if (path === '/resultats') return new Response(null, { status: 301, headers: { location: '/fiabilite' } });
-    if (path === '/a-propos') return html(page({ title: 'À propos | Pick du Soir', description: 'Qui fait Pick du Soir, comment les séries sont calculées, et ce que le site ne fait pas.', canonical: origin + '/a-propos', nav: 'apropos',
-      body: `<section class="intro about"><p class="kick">À propos</p><h1>Un site de stats, fait par un fan</h1>
-<p>Pick du Soir est fait par Matthieu, fan de NBA et de NHL, en France. L'idée : voir en un coup d'œil quels joueurs sont réguliers en ce moment, sans passer une heure dans les feuilles de match.</p>
-<h2>Les lignes du soir</h2><p>L'onglet Lignes donne, pour chaque joueur, une ligne au demi-point et le côté (Plus ou Moins) que notre modèle juge le plus probable. Le modèle, une régression logistique, a appris sur les matchs de la saison 2025-26 et du début de 2026-27, puis a été testé comme en vrai : il apprend jusqu'à un mois donné, on le teste sur le mois suivant, et on recommence. Il regarde la forme sur 5, 10, 20 et 40 matchs, les minutes récentes, la défense adverse, le lieu du match et les matchs deux soirs de suite. La ligne est une ligne de référence maison, pas celle d'un opérateur. Les résultats réels sont publiés chaque matin dans les <a href="/fiabilite"><u>Résultats</u></a>.</p>
-<h2>Comment c'est calculé</h2><p>Chaque jour, le site récupère les feuilles de match officielles et compte, pour chaque joueur qui joue le soir, combien de fois il a atteint un palier (par exemple 20+ points) sur ses 5, 10 et 20 derniers matchs. Les joueurs blessés ou absents sont retirés.</p>
-<h2>Ce que le site ne fait pas</h2><p>Pick du Soir ne propose aucun pari, ne donne pas de cotes et n'est lié à aucun opérateur. Une série passée ne dit pas ce qui va se passer ce soir. Toutes les séries publiées sur X sont suivies publiquement dans les <a href="/fiabilite"><u>Résultats</u></a>, ratés compris.</p>
-<h2>Contact</h2><p>Une idée, une erreur dans une stat ? Écris-nous sur X : <a href="https://x.com/PickDuSoir"><u>@PickDuSoir</u></a>, ou via la page <a href="/idees"><u>Proposer une idée</u></a>.</p></section>` }));
-    if (path === '/fiabilite.csv') return new Response(await fiabiliteCsv(), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename=pickdusoir-historique.csv', 'cache-control': 'public, max-age=600' } });
-    if (path === '/joueurs') return html(await playersIndex(origin, q));
-    if (path === '/nhl') return html(await nhlHome(origin, q));
-    if (path === '/nhl/visuel') return new Response(await nhlVisual(origin, q), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
-    if (path === '/matchs-nba-ce-soir' || path === '/matchs-nhl-ce-soir') return html(await programmePage(path.includes('nhl') ? 'nhl' : 'nba', origin));
-    const tp = path.match(/^(\/nhl)?\/equipe\/([a-z0-9-]+)$/);
-    if (tp) { const out = await teamPage(tp[1] ? 'nhl' : 'nba', tp[2], origin); return out ? html(out) : html(notFound(), 404); }
-    const mp = path.match(/^(\/nhl)?\/match\/(.+)$/);
-    if (mp) { const out = await matchPage(mp[1] ? 'nhl' : 'nba', mp[2], origin); return out ? html(out) : html(notFound(), 404); }
-    if (path.startsWith('/nhl/joueur/')) {
-      const out = await nhlPlayer(decodeURIComponent(path.slice(12)), origin, q);
-      return out ? html(out) : html(notFound(), 404);
-    }
-    if (path === '/visuel') return new Response(await visualPage(origin, q), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
-    if (path.startsWith('/joueur/')) {
-      const out = await playerPage(decodeURIComponent(path.slice(8)), origin, q);
-      return out ? html(out) : html(notFound(), 404);
-    }
-    if (path === '/sitemap.xml') return new Response(await sitemap(origin), { headers: { 'content-type': 'application/xml' } });
-    if (path === '/robots.txt') return new Response(`User-agent: *\nAllow: /\nDisallow: /run\nSitemap: ${origin}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
-    return html(notFound(), 404);
   }
+  if (Object.hasOwn(OUTILS, path)) return admin ? OUTILS[path](q) : json({ error: 'unauthorized' }, 401);
+  if (request.method === 'GET') {
+    const m = path.match(/^\/carte\/(nba|nhl)\/([a-z0-9-]{2,60})\.png$/);
+    if (m) {
+      const corps = await carte(m[1], m[2], Object.hasOwn(STATS, q.get('stat') || '') || ['g', 'a', 'p'].includes(q.get('stat')) ? q.get('stat') : '');
+      return corps ? png(corps, 'public, max-age=900', { 'content-disposition': `inline; filename="pickdusoir-${m[2]}.png"` }) : new Response('Pas de carte ce soir pour ce joueur.', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    }
+    if (path === '/visuel') return page(await visualPage(url.origin, q));
+    if (path === '/nhl/visuel') return page(await nhlVisual(url.origin, q));
+  }
+  return web(request, { admin });
 }
+
+export default {
+  async fetch(request) {
+    try { return enTetes(await handle(request)); } catch (e) { console.error('erreur', new URL(request.url).pathname, e); return enTetes(json({ error: 'erreur interne' }, 500)); }
+  },
+};

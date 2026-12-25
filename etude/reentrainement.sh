@@ -23,19 +23,18 @@ node "$ROOT/etude/controle.mjs" "$T/ancien-modele.mjs"
 cd "$ROOT"
 if [ "${PUBLIER:-0}" != "1" ]; then annuler; echo "Essai à blanc : contrôles passés, rien de publié."; exit 0; fi
 
-construire() { npx --yes esbuild functions/index.js --bundle --minify --platform=node --target=node24 --format=esm --loader:.txt=text --log-level=error --outfile=dist/index.mjs && node --check dist/index.mjs; }
 site_ok() { # /algo seul : /algo?sport=nhl redirige désormais vers /algo (301, page vide sans -L) et le titre écrit « Plus ou Moins » : comparaison sans casse
   local html
   # en-têtes de navigateur : sans eux l'anti-scraping du site (20 nov.) répond 403
   html="$(curl -fsSL -m 40 -A 'Mozilla/5.0 (X11; Linux x86_64) PickDuSoirVerif/1.0' -H 'accept-language: fr-FR,fr;q=0.9' "https://www.pickdusoir.fr/algo?v=$(date +%s)")" || return 1
   case "${html,,}" in *"plus ou moins"*) return 0;; *) return 1;; esac; }
 ( umask 077; printf '%s' "$DATABASE_URL" > "$T/db.url" )
-construire
-node publish.mjs "$T/db.url"
+node build.mjs
+node publish.mjs "$T/db.url"   # essaie d'abord les pages avec la nouvelle version, et ne publie rien si l'une d'elles échoue
 sleep 40   # le site recharge le code publié en 20 secondes au plus
 if ! site_ok; then
   trap - ERR
-  annuler; construire; node publish.mjs "$T/db.url"
+  annuler; node publish.mjs "$T/db.url" --retour
   echo "::error::Le site ne répondait plus correctement après publication : ancienne version remise en ligne."; exit 1
 fi
 echo "Nouveau modèle publié et site vérifié."

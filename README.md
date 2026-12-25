@@ -17,9 +17,9 @@ Build : `npx esbuild functions/index.js --bundle --minify --platform=node --targ
 - Test hors échantillon (janv.–nov. 2026) : 4 premières lignes du soir réussies à 66,6 % en NBA (464 lignes) et 64,3 % en NHL (516 lignes).
 
 ## Cotes et simulation
-- `lib/cotes.js` : meilleure cote de chaque ligne publiée, chez les opérateurs agréés par l'ANJ seulement (liste en tête du fichier). Paris Hub relève les cotes à partir de la publication ; la tâche `cotes` (à chaque `xtick`, ou `/run?job=cotes`) recopie la première meilleure cote trouvée dans `algo_picks` (`odds`, `odds_book`, `odds_at`, `odds_src`).
+- `lib/cotes.js` : meilleure cote de chaque ligne publiée, chez les opérateurs agréés par l'ANJ seulement (liste en tête du fichier). Paris Hub relève les cotes à partir de la publication ; la tâche `cotes` (à chaque `xtick`, ou `/run?job=cotes`) recopie dans `algo_picks` la meilleure cote du premier relevé qui trouve la ligne (`odds`, `odds_book`, `odds_at`, `odds_src`).
 - La cote porte sur la ligne exacte : même joueur, même stat, même demi-point, même côté. Sinon, pas de cote, et la ligne n'entre pas dans la simulation. Une cote enregistrée n'est jamais modifiée.
-- `lib/cotes-historique.js` : cotes des lignes publiées avant le 25 déc. 2026, retrouvées après coup dans l'historique d'OddsPapi, à l'heure de la publication (`odds_src = 'historique'`).
+- `lib/cotes-historique.js` : cotes des lignes publiées avant le 25 déc. 2026, retrouvées après coup dans l'historique d'OddsPapi, avec la même règle (`odds_src = 'historique'`).
 - Simulation : une unité fictive par ligne, à partir de 30 lignes avec une cote. Jamais d'euros, de lien vers un opérateur ni de promesse.
 - Tests : `node --test`.
 

@@ -1,6 +1,4 @@
 {
-  "crons": [
-    { "path": "/api/ingest?job=daily", "schedule": "0 9 * * *" },
-    { "path": "/api/ingest?job=evening", "schedule": "0 21 * * *" }
-  ]
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": false }
 }

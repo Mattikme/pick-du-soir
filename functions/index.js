@@ -5,29 +5,33 @@ import { renderNews, renderPng, tweetText, recapText, xUpload, xTweet, xMe, xMet
 import { usDate } from '../lib/ttfl.js';
 import { STATS } from '../lib/trends.js';
 import { nhlVisual, nhlVisualSource } from '../lib/nhl-site.js';
-import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, renderBilanPds, recapTweet, renderSingle, pollTweet, isStar, algoTweet, renderWeek } from '../lib/xcards.js';
+import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, renderBilanPds, recapTweet, pollTweet, isStar, algoTweet, renderWeek } from '../lib/xcards.js';
 import { algoRows, algoTables, settled, lineText } from '../lib/algo.js';
 import { fr1, statName, won } from '../lib/lignes.js';
 import { importCotes } from '../lib/cotes.js';
 import { saveLines } from '../lib/lignes-figees.js';
 import { NHL_TEAMS } from '../lib/nhl.js';
 import { nhlSchedule, nhlPending, nhlRosters, nhlInjuries, nhlTrends, nhlBootstrap, nhlBackfill } from '../lib/nhl.js';
-import { syncSchedule, ingestPending, backfill, syncInjuries, buildPicks, buildTrends, bootstrap, log, sql } from '../lib/jobs.js';
-import { memo } from '../lib/memo.js';
+import { syncSchedule, ingestPending, backfill, syncInjuries, buildTrends, bootstrap, log, sql } from '../lib/jobs.js';
+import { carte } from '../lib/cartes.js';
 import { isAdmin } from '../lib/acces.js';
 import { web, controle, enTetes } from '../lib/web.js';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...headers } });
 
-async function nhlDaily() {
+// Étapes indépendantes : une étape en panne n'arrête pas les suivantes
+async function etapes(liste) {
   const r = {};
-  for (const [k, f] of [['schedule', () => nhlSchedule()], ['boxscores', () => nhlPending(80)], ['roster', nhlRosters], ['injuries', nhlInjuries], ['trends', () => nhlTrends()]]) {
-    try { r[k] = await f(); } catch (e) { r[k] = { error: String(e).slice(0, 200) }; }
-  }
+  for (const [k, f] of liste) { try { r[k] = await f(); } catch (e) { r[k] = { error: String(e).slice(0, 200) }; } }
   return r;
 }
-
+const nhlDaily = () => etapes([['schedule', () => nhlSchedule()], ['boxscores', () => nhlPending(80)], ['roster', nhlRosters], ['injuries', nhlInjuries], ['trends', () => nhlTrends()]]);
+// Une étape NBA en panne : la tâche finit en erreur, avec le détail, pour que Neon la relance
+function verifier(out) {
+  const pannes = Object.keys(out).filter((k) => out[k]?.error);
+  if (pannes.length) throw Object.assign(new Error(`étapes en panne : ${pannes.join(', ')}`), { detail: out });
+}
 
 // ---- Horaire adaptatif : on teste plusieurs créneaux (heure de Paris), on mesure, on garde le meilleur ----
 const SLOTS = ['17:00', '19:00', '20:30', '22:00'];
@@ -406,20 +410,22 @@ async function freezeLines() {
   return out;
 }
 
+// Durées de conservation annoncées sur /confidentialite
+async function menage() {
+  await sql.query(`DELETE FROM page_views WHERE day < current_date - 395`);
+  await sql.query(`UPDATE ideas SET vh = NULL WHERE vh IS NOT NULL AND ts < now() - interval '1 day'`);
+  await sql.query(`DELETE FROM ideas WHERE ts < now() - interval '12 months'`);
+  return { ok: true };
+}
+
 async function runJob(job, q) {
   const out = {};
-  if (job === 'daily') {            // matin (heure FR) : résultats de la nuit + picks
-    out.schedule = await syncSchedule();
-    out.boxscores = await ingestPending(80);
-    out.injuries = await syncInjuries();
-    out.trends = await buildTrends();
-    out.nhl = await nhlDaily();
-    out.lines = await freezeLines();
-  } else if (job === 'evening') {   // avant les matchs : blessures à jour + séries recalculées
-    out.injuries = await syncInjuries();
-    out.trends = await buildTrends();
-    out.nhl = { injuries: await nhlInjuries(), trends: await nhlTrends() };
-    out.lines = await freezeLines();
+  if (job === 'daily') {            // matin (heure FR) : calendrier, résultats de la nuit, absents, séries, lignes
+    Object.assign(out, await etapes([['schedule', syncSchedule], ['boxscores', () => ingestPending(80)], ['injuries', syncInjuries], ['trends', () => buildTrends()], ['nhl', nhlDaily], ['lines', freezeLines], ['menage', menage]]));
+    verifier(out);
+  } else if (job === 'evening') {   // avant les matchs : absents à jour, séries et lignes recalculées
+    Object.assign(out, await etapes([['injuries', syncInjuries], ['trends', () => buildTrends()], ['nhl', () => etapes([['injuries', nhlInjuries], ['trends', () => nhlTrends()]])], ['lines', freezeLines]]));
+    verifier(out);
   }
   else if (job === 'lines') out.lines = await freezeLines();
   else if (job === 'nhlboot') Object.assign(out, await nhlBootstrap());
@@ -430,7 +436,6 @@ async function runJob(job, q) {
   else if (job === 'boxscores') out.boxscores = await ingestPending(+q.get('limit') || 60);
   else if (job === 'backfill') out.backfill = await backfill(+q.get('season'), +q.get('from'), +q.get('to'));
   else if (job === 'injuries') out.injuries = await syncInjuries();
-  else if (job === 'picks') out.picks = await buildPicks(q.get('date') || undefined);
   else if (job === 'trends') out.trends = await buildTrends(q.get('date') || undefined);
   else if (job === 'pagecheck') {   // rend les pages principales et note leur taille (contrôle)
     const [j] = await sql.query(`SELECT slug FROM players ORDER BY last_game_date DESC NULLS LAST LIMIT 1`), [h] = await sql.query(`SELECT slug FROM nhl_players WHERE on_roster ORDER BY last_game_date DESC NULLS LAST LIMIT 1`);
@@ -474,23 +479,14 @@ const OUTILS = {
   '/run': async (q) => {
     const job = q.get('job') || 'daily';
     try { const out = await runJob(job, q); await log(job, true, out); return json({ ok: true, job, ...out }); } catch (e) {
-      await log(job, false, { error: String(e) }).catch(() => {});
-      return json({ ok: false, job, error: String(e) }, 500);
+      await log(job, false, { error: String(e), ...e.detail }).catch(() => {});
+      return json({ ok: false, job, error: String(e), ...e.detail }, 500);
     }
   },
   '/stats': async () => json(await audience()),
   '/ideesdump': async () => json(await sql.query(`SELECT ts, idea, contact FROM ideas ORDER BY id DESC LIMIT 50`)),
   '/xpng': async (q) => { const src = q.get('league') === 'nhl' ? await nhlVisualSource() : await nbaVisual(); src.dateTxt = dayFR(src.day); return png(await renderPng(src, 'post'), 'no-store'); },
 };
-
-// Carte d'un joueur à partager : /carte/nba/nom-du-joueur.png?stat=pts
-const carte = memo(15, async (lg, slug, stat) => {
-  const src = lg === 'nba' ? await nbaVisual() : await nhlVisualSource();
-  const c = src.cards.filter((x) => x.slug === slug).sort((a, b) => (b.stat === stat) - (a.stat === stat) || b.l10 / b.n10 - a.l10 / a.n10)[0];
-  if (!c) return null;
-  await loadHist(sql, lg, [c], STATS).catch(() => {});
-  return renderSingle(c, 'pts');
-}, 20);
 
 async function handle(request) {
   const url = new URL(request.url), q = url.searchParams, path = url.pathname.replace(/\/+$/, '') || '/', admin = isAdmin(request, q);
@@ -505,7 +501,7 @@ async function handle(request) {
       console.log(`cron ${job} ok`, JSON.stringify(out));
       return json({ ok: true, job, ...out });
     } catch (e) {
-      await log(job, false, { error: String(e) }).catch(() => {});
+      await log(job, false, { error: String(e), ...e.detail }).catch(() => {});
       console.error(`cron ${job} failed`, e);
       return json({ ok: false, error: String(e) }, 500);
     }

@@ -1,11 +1,13 @@
 // Point d'entrée Neon Function : robot de stats + API publique des picks
 import { homePage, playerPage, playersIndex, ideasPage, roadmapPage, classementPage, NEWS_LIST, sitemap, notFound, visualPage, nbaVisual, dayFR, page, algoPage, tc, hourFR } from '../lib/site.js';
-import { renderNews, renderPng, tweetText, recapText, xUpload, xTweet, xMe, xMetrics } from '../lib/xpost.js';
+import { renderNews, renderPng, tweetText, recapText, xUpload, xTweet, xMe, xMetrics, xPollVotes } from '../lib/xpost.js';
 import { usDate } from '../lib/ttfl.js';
 import { STATS } from '../lib/trends.js';
 import { fiabilitePage, fiabiliteCsv } from '../lib/fiabilite.js';
 import { nhlHome, nhlPlayer, nhlVisual, nhlVisualSource } from '../lib/nhl-site.js';
-import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, renderBilanPds, recapTweet, renderSingle, pollTweet, isStar, algoTweet, renderWeek } from '../lib/xcards.js';
+import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, renderBilanPds, recapTweet, renderSingle, pollTweet, pollAnswerTweet, isStar, algoTweet, weekTweet, renderWeek } from '../lib/xcards.js';
+import { frenchNight, frWorth, frOrder, frTweet, renderFr, ttflTop, ttflTweet, renderTtfl, club, nightOf } from '../lib/xfans.js';
+import { syncLineups } from '../lib/lineups.js';
 import { algoRows, algoTables, settled, lineText } from '../lib/algo.js';
 import { fr1, statName, won } from '../lib/lignes.js';
 import { matchPage, saveLines } from '../lib/match-pages.js';
@@ -38,6 +40,7 @@ async function xTables() {
   await sql.query(`ALTER TABLE x_posts ADD COLUMN IF NOT EXISTS picks jsonb`);
   await sql.query(`CREATE TABLE IF NOT EXISTS x_recaps (league text, day date, tweet_id text, text text, posted_at timestamptz DEFAULT now(), PRIMARY KEY (league, day))`);
   await sql.query(`CREATE TABLE IF NOT EXISTS x_cards (league text, day date, key text, tweet_id text, text text, slot text, picks jsonb, posted_at timestamptz DEFAULT now(), impressions int, likes int, reposts int, replies int, bookmarks int, measured_at timestamptz, PRIMARY KEY (league, day, key))`);
+  await sql.query(`ALTER TABLE x_cards ADD COLUMN IF NOT EXISTS variant text`); // ce qui est testé dans le tweet (ex. avec ou sans #TTFL)
   await sql.query(`CREATE TABLE IF NOT EXISTS x_plan (league text, day date, slot text, mode text, PRIMARY KEY (league, day))`);
 }
 const parisParts = (t) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(t)).map((p) => [p.type, p.value]));
@@ -45,6 +48,11 @@ function slotMs(day, slot) {
   const [y, m, d] = day.split('-').map(Number), [h, mi] = slot.split(':').map(Number);
   for (const off of [2, 1]) { const t = Date.UTC(y, m - 1, d, h, mi) - off * 36e5; const p = parisParts(t); if (+p.hour % 24 === h && +p.minute === mi) return t; }
   return Date.UTC(y, m - 1, d, h, mi) - 2 * 36e5;
+}
+// Créneau d'un tweet du soir : l'heure prévue, avancée si le premier match commence tôt (Noël 18 h, matinées US). lead : minutes avant ce match. null : pas de match.
+async function slotFor(day, slot, lead) {
+  const [g] = await sql.query(`SELECT min(start_utc) AS first FROM games WHERE game_date = $1 AND game_type IS DISTINCT FROM 'pre'`, [day]);
+  return g?.first ? Math.min(slotMs(day, slot), new Date(g.first).getTime() - lead * 6e4) : null;
 }
 const score = (r) => (r.imp || 0) + 25 * ((r.likes || 0) + 2 * (r.reposts || 0) + 2 * (r.replies || 0) + (r.bookmarks || 0));
 async function xStats() {
@@ -86,8 +94,8 @@ async function xCollectCards() {
   }
   return { measured: data.length };
 }
-// Sondage du soir (19h, heure de Paris) : « plus ou moins ? » sur la ligne de référence d'un joueur connu, NBA en priorité
-const POLL_COLS = `ALTER TABLE x_poll ADD COLUMN IF NOT EXISTS league text, ADD COLUMN IF NOT EXISTS stat text, ADD COLUMN IF NOT EXISTS thr numeric, ADD COLUMN IF NOT EXISTS gid text, ADD COLUMN IF NOT EXISTS line text, ADD COLUMN IF NOT EXISTS answer_id text, ADD COLUMN IF NOT EXISTS kind text`;
+// Sondage du soir (19 h, heure de Paris) : combien de points pour un joueur connu ? Quatre tranches, vote fermé avant le match.
+const POLL_COLS = `ALTER TABLE x_poll ADD COLUMN IF NOT EXISTS league text, ADD COLUMN IF NOT EXISTS stat text, ADD COLUMN IF NOT EXISTS thr numeric, ADD COLUMN IF NOT EXISTS gid text, ADD COLUMN IF NOT EXISTS line text, ADD COLUMN IF NOT EXISTS answer_id text, ADD COLUMN IF NOT EXISTS kind text, ADD COLUMN IF NOT EXISTS votes jsonb`;
 async function xPoll(dry) {
   await sql.query(`CREATE TABLE IF NOT EXISTS x_poll (day date PRIMARY KEY, tweet_id text, pid int, name text, ts timestamptz DEFAULT now())`);
   await sql.query(POLL_COLS);
@@ -97,25 +105,32 @@ async function xPoll(dry) {
   const [cfg] = await sql.query(`SELECT bool_or(enabled) AS on FROM x_config`);
   if (!dry && !cfg?.on) return 'désactivé';
   const recent = new Set((await sql.query(`SELECT pid FROM x_poll WHERE day >= $1::date - 4`, [today])).map((r) => r.pid)); // pas le même joueur deux fois de suite
-  for (const lg of ['nba']) {
-    const pool = (await algoRows(today, { league: lg, refs: true })).filter((c) => isStar(lg, c.name) && c.start_utc && new Date(c.start_utc).getTime() > Date.now() + 60 * 6e4)
-      .sort((a, b) => recent.has(a.player_id) - recent.has(b.player_id) || b.avg10 - a.avg10);
-    const c = pool[0];
-    if (!c) continue;
-    const { text, options } = pollTweet({ name: c.name, league: lg, team: c.team, text: `${fr1(c.line)} ${statName(c.stat, c.line)}`, avg: c.avg10 });
-    if (dry) return { dry: true, text, options };
-    const id = await xTweet(text, null, process.env, null, { options, duration_minutes: 300 });
-    await sql.query(`INSERT INTO x_poll (day, tweet_id, pid, name, league, stat, thr, gid, line, kind) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pm') ON CONFLICT DO NOTHING`, [today, id, c.player_id, c.name, lg, c.stat, c.line, String(c.game_id), `${fr1(c.line)} ${statName(c.stat, c.line)}`]);
-    return { tweet: id, joueur: c.name };
-  }
-  return 'pas de match';
+  const [c] = (await algoRows(today, { league: 'nba', refs: true })).filter((x) => isStar('nba', x.name) && x.start_utc && new Date(x.start_utc).getTime() > Date.now() + 60 * 6e4)
+    .sort((a, b) => recent.has(a.player_id) - recent.has(b.player_id) || b.avg10 - a.avg10);
+  if (!c) return 'pas de match';
+  const [[opp], games] = await Promise.all([
+    sql.query(`SELECT name FROM teams WHERE tricode = $1`, [c.opp]),
+    sql.query(`SELECT pg.pts FROM player_games pg JOIN games g ON g.id = pg.game_id WHERE pg.player_id = $1 AND pg.minutes > 0 AND g.status = 3 AND g.game_type IS DISTINCT FROM 'pre' ORDER BY g.game_date DESC, g.id DESC LIMIT 60`, [c.player_id]),
+  ]);
+  const { text, options, ranges } = pollTweet({ name: c.name, opp: club(opp.name), when: nightOf(c.start_utc) === 'hier soir' ? 'ce soir' : 'cette nuit', avg: c.avg10, vals: games.map((g) => g.pts) });
+  if (dry) return { dry: true, text, options };
+  const minutes = Math.min(720, Math.floor((new Date(c.start_utc).getTime() - Date.now()) / 6e4) - 5);
+  const id = await xTweet(text, null, process.env, null, { options, duration_minutes: minutes });
+  await sql.query(`INSERT INTO x_poll (day, tweet_id, pid, name, league, stat, gid, line, kind) VALUES ($1, $2, $3, $4, 'nba', 'pts', $5, $6, 'tranches') ON CONFLICT DO NOTHING`, [today, id, c.player_id, c.name, String(c.game_id), ranges.join(',')]);
+  return { tweet: id, joueur: c.name };
+}
+// Votes d'un sondage terminé, lus une seule fois sur X puis gardés en base ([] : illisibles)
+async function pollVotes(ids) {
+  const got = await xPollVotes(ids, process.env);
+  for (const id of ids) await sql.query(`UPDATE x_poll SET votes = $2 WHERE tweet_id = $1`, [id, JSON.stringify(got[id] || [])]);
+  return got;
 }
 
 // Réponse au sondage de la veille : qui avait raison, avec la performance réelle (en réponse au sondage)
 async function xPollAnswer(dry) {
   await sql.query(POLL_COLS);
   const today = usDate();
-  const rows = await sql.query(`SELECT day::text AS day, tweet_id, pid, name, league, stat, thr, gid, line, kind FROM x_poll WHERE day < $1 AND day >= $1::date - 1 AND answer_id IS NULL AND tweet_id IS NOT NULL ORDER BY day DESC`, [today]);
+  const rows = await sql.query(`SELECT day::text AS day, tweet_id, pid, name, league, stat, thr, gid, line, kind, votes FROM x_poll WHERE day < $1 AND day >= $1::date - 1 AND answer_id IS NULL AND tweet_id IS NOT NULL ORDER BY day DESC`, [today]);
   const out = [];
   for (const r of rows) {
     let { league, stat, thr, gid, line } = r;
@@ -127,15 +142,20 @@ async function xPollAnswer(dry) {
     thr = Number(thr);
     let g, val, unit;
     if (league === 'nba') {
-      [g] = await sql.query(`SELECT pts, reb, ast, tpm, stl, blk FROM player_games WHERE game_id = $1 AND player_id = $2 AND minutes > 0`, [gid, r.pid]);
-      if (g) { val = STATS[stat].val(g); unit = STATS[stat].short; }
+      // feuille de match enregistrée sans lui : il n'a pas joué (sondages en tranches seulement, les anciens restent sans réponse)
+      [g] = await sql.query(`SELECT pg.pts, pg.reb, pg.ast, pg.tpm, pg.stl, pg.blk, g.start_utc FROM games g LEFT JOIN player_games pg ON pg.game_id = g.id AND pg.player_id = $2 AND pg.minutes > 0
+        WHERE g.id = $1 AND (pg.game_id IS NOT NULL OR ($3 AND EXISTS (SELECT 1 FROM player_games x WHERE x.game_id = g.id)))`, [gid, r.pid, r.kind === 'tranches']);
+      if (g) { val = g.pts == null ? null : STATS[stat].val(g); unit = STATS[stat].short; }
     } else {
       const [col, w] = NHL_COL[stat] || [];
       if (col) { [g] = await sql.query(`SELECT goals, assists, points, sog FROM nhl_player_games WHERE game_id = $1 AND player_id = $2`, [gid, r.pid]); if (g) { val = g[col]; unit = val > 1 ? w + 's' : w; } }
     }
     if (!g) { out.push({ day: r.day, attente: 'résultat pas encore là' }); continue; }
     const ok = val >= thr, who = String(r.name).trim().split(/\s+/).slice(-1)[0];
-    const text = r.kind === 'pm'
+    let votes = r.votes;
+    if (r.kind === 'tranches' && !votes && !dry) votes = (await pollVotes([r.tweet_id]).catch(() => ({})))[r.tweet_id];
+    const text = r.kind === 'tranches' ? pollAnswerTweet({ name: r.name, val, ranges: line.split(',').map(Number), votes, when: nightOf(g.start_utc) })
+      : r.kind === 'pm'
       ? `🗳️ Réponse au sondage d'hier : ${r.name}, plus ou moins de ${line} ?\n\n${ok ? '📈 Les « Plus » avaient raison' : '📉 Les « Moins » avaient raison'} : ${who} termine avec ${val} ${statName(stat, val)}.\n\nNouveau sondage ce soir.\n\nStats informatives, pas un conseil de pari.`
       : `🗳️ Réponse au sondage d'hier : ${r.name}${line ? ' : ' + line : ''} ?\n\n${ok ? '✅ Les « Oui » avaient raison' : '❌ Les « Non » avaient raison'} : ${who} termine avec ${val} ${unit} (palier ${thr}+).\n\n${ok ? 'Bravo à ceux qui y ont cru.' : 'Bien vu pour ceux qui ont voté Non.'} Nouveau sondage ce soir.\n\nStats informatives, pas un conseil de pari.`;
     if (dry) { out.push({ dry: true, day: r.day, text }); continue; }
@@ -159,11 +179,12 @@ async function xAlgo(league, dry) {
   await xTables(); await algoTables();
   const [cfg] = await sql.query(`SELECT enabled FROM x_config WHERE league = $1`, [league]);
   if (!dry && !cfg?.enabled) return 'désactivé';
-  const today = usDate(), slot = ALGO_SLOT[league];
+  const today = usDate(), slot = ALGO_SLOT[league], at = league === 'nba' ? await slotFor(today, slot, 60) : slotMs(today, slot);
+  if (!at) return 'pas de match';
   const [done] = await sql.query(`SELECT 1 FROM x_cards WHERE league = $1 AND day = $2 AND key = 'algo'`, [league, today]);
   if (done && !dry) return 'déjà fait';
-  if (!dry && Date.now() < slotMs(today, slot)) return `prévu à ${slot}`;
-  if (!dry && Date.now() > slotMs(today, slot) + 4 * 3600e3) return 'créneau passé'; // pas de tweet en pleine nuit si le créneau a été manqué
+  if (!dry && Date.now() < at) return `prévu à ${hourFR(at)}`;
+  if (!dry && Date.now() > at + 4 * 3600e3) return 'créneau passé'; // pas de tweet en pleine nuit si le créneau a été manqué
   const rows = await algoRows(today, { league, limit: 4, future: true });
   if (rows.length < 3) return `pas assez de lignes (${rows.length})`;
   const st = { league, key: 'algo', title: 'Plus ou moins ?', tag: league === 'nhl' ? 'TIRS CADRÉS' : `${rows.length} LIGNES DU SOIR`, footer: 'TOUTES LES LIGNES · PICKDUSOIR.FR', slot, cards: algoCardsOf(rows, league), dateTxt: dayFR(today) };
@@ -189,7 +210,66 @@ async function xCollectOthers() {
       n++;
     }
   }
-  return { measured: n };
+  await sql.query(POLL_COLS);
+  const polls = await sql.query(`SELECT tweet_id FROM x_poll WHERE tweet_id IS NOT NULL AND votes IS NULL AND ts < now() - interval '20 hours' ORDER BY ts DESC LIMIT 50`);
+  if (polls.length) await pollVotes(polls.map((r) => r.tweet_id));
+  return { measured: n, votes: polls.length };
+}
+// Abonnés du compte, relevés une fois par jour (table x_account) : c'est le chiffre qui dit si les tweets plaisent
+async function xAccount(dry) {
+  await sql.query(`CREATE TABLE IF NOT EXISTS x_account (day date PRIMARY KEY, followers int, following int, tweets int, ts timestamptz DEFAULT now())`);
+  const day = parisDate();
+  const [done] = await sql.query(`SELECT followers FROM x_account WHERE day = $1`, [day]);
+  if (done && !dry) return 'déjà relevé';
+  const m = (await xMe(process.env)).data?.public_metrics;
+  if (!m) return 'indisponible';
+  if (dry) return { dry: true, day, abonnes: m.followers_count };
+  await sql.query(`INSERT INTO x_account (day, followers, following, tweets) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [day, m.followers_count, m.following_count, m.tweet_count]);
+  return { abonnes: m.followers_count };
+}
+
+// ---- Tweets pour les fans (lib/xfans.js) : les Français de la nuit le matin, le top TTFL avant les matchs ----
+async function xFrench(dry, dayOpt) {
+  await xTables();
+  const day = dayOpt || addDays(usDate(), -1), h = new Date().getUTCHours();
+  const [cfg] = await sql.query(`SELECT enabled FROM x_config WHERE league = 'nba'`);
+  if (!dry && !cfg?.enabled) return 'désactivé';
+  if (!dry && (h < 8 || h > 11)) return 'hors créneau'; // de 9 h à 13 h à Paris l'hiver
+  const [done] = await sql.query(`SELECT 1 FROM x_cards WHERE league = 'nba' AND day = $1 AND key = 'fr'`, [day]);
+  if (done && !dry) return 'déjà fait';
+  // la tâche « daily » n'enregistre la nuit qu'à 9 h UTC : on va chercher ici les feuilles de match qui manquent
+  const missing = async () => (await sql.query(`SELECT count(*)::int AS n FROM games g WHERE g.game_date = $1 AND g.game_type IS DISTINCT FROM 'pre' AND NOT EXISTS (SELECT 1 FROM player_games pg WHERE pg.game_id = g.id)`, [day]))[0].n;
+  if (!dry && (await missing())) { await ingestPending(40); if (h < 10 && (await missing())) return 'résultats incomplets'; } // après 10 h UTC, un match reporté ne bloque plus
+  const rows = await frenchNight(sql, day);
+  if (!frWorth(rows)) return `rien à raconter (${rows.length} Français)`;
+  const order = frOrder(rows), text = frTweet(rows, { ask: Math.floor(Date.parse(day) / 864e5) % 2 === 1 }); // la question tombe les matins où les lignes du soir n'en posent pas
+  const png = await renderFr(order, dayFR(day), tc);
+  if (dry) return { dry: true, day, text, bytes: png.length };
+  const id = await xTweet(text, await xUpload(png, process.env), process.env);
+  await sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot) VALUES ('nba', $1, 'fr', $2, $3, '09:00') ON CONFLICT DO NOTHING`, [day, id, text]);
+  return { tweet: id };
+}
+async function xTtfl(dry, dayOpt) {
+  await xTables();
+  const day = dayOpt || usDate();
+  const [cfg] = await sql.query(`SELECT enabled FROM x_config WHERE league = 'nba'`);
+  if (!dry && !cfg?.enabled) return 'désactivé';
+  const [done] = await sql.query(`SELECT 1 FROM x_cards WHERE league = 'nba' AND day = $1 AND key = 'ttfl'`, [day]);
+  if (done && !dry) return 'déjà fait';
+  const at = await slotFor(day, '17:00', 90);
+  if (!at) return 'pas de match';
+  if (!dry && Date.now() < at) return `prévu à ${hourFR(at)}`;
+  if (!dry && Date.now() > at + 3 * 3600e3) return 'créneau passé';
+  // blessures et compositions relevées à 10 h : on les rafraîchit avant les tweets du soir (les lignes de 18 h en profitent aussi)
+  if (!dry) for (const f of [syncInjuries, () => syncLineups(sql)]) { try { await f(); } catch (e) { console.error('absences', String(e).slice(0, 200)); } }
+  const top = await ttflTop(sql, day, { limit: 10, after: dayOpt ? null : new Date().toISOString() });
+  if (top.length < 5) return `pas assez de joueurs (${top.length})`;
+  const n = Math.floor(Date.parse(day) / 864e5), tag = n % 2 === 0, ask = Math.floor(n / 2) % 2 === 0; // #TTFL un jour sur deux, question deux jours sur quatre : les deux effets se mesurent séparément
+  const text = ttflTweet(top, { tag, ask }), png = await renderTtfl(top, dayFR(day), tc);
+  if (dry) return { dry: true, day, text, bytes: png.length };
+  const id = await xTweet(text, await xUpload(png, process.env), process.env);
+  await sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot, variant) VALUES ('nba', $1, 'ttfl', $2, $3, '17:00', $4) ON CONFLICT DO NOTHING`, [day, id, text, `${tag ? '#TTFL' : 'sans #TTFL'}, ${ask ? 'question' : 'joueur en forme'}`]);
+  return { tweet: id };
 }
 // Bilan des lignes de la veille : image ✅/❌ + total depuis le lancement, ratés compris
 async function xAlgoRecap(league, dry) {
@@ -240,11 +320,10 @@ async function xAlgoWeek(dry, force) {
   if (!dry && !cfg?.on) return 'désactivé';
   const all = await settled(), rows = all.filter((r) => r.day >= from && r.day <= to);
   if (rows.length < 8) return `pas assez de lignes cette semaine (${rows.length})`;
-  const cnt = (a) => ({ ok: a.filter((r) => r.ok).length, n: a.length }), week = cnt(rows), total = cnt(all), nba = cnt(rows.filter((r) => r.league === 'nba')), nhl = cnt(rows.filter((r) => r.league === 'nhl'));
+  const cnt = (a) => ({ ok: a.filter((r) => r.ok).length, n: a.length }), week = cnt(rows), total = cnt(all);
   const byDay = new Map(); for (const r of [...rows].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.league < b.league ? -1 : a.league > b.league ? 1 : a.rank - b.rank))) { if (!byDay.has(r.day)) byDay.set(r.day, []); byDay.get(r.day).push(r.ok); }
   const days = [...byDay].map(([d, marks]) => ({ label: new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric' }).format(new Date(d + 'T12:00:00Z')), marks }));
-  const parts = [nba.n ? `🏀 NBA ${nba.ok}/${nba.n}` : '', nhl.n ? `🏒 NHL ${nhl.ok}/${nhl.n}` : ''].filter(Boolean).join(' · ');
-  const text = `📊 Bilan de la semaine : ${week.ok}/${week.n} lignes réussies (${Math.round(week.ok / week.n * 100)} %)\n\n${parts}\n\nChaque ligne est publiée avant le match, puis vérifiée. Les ratés restent affichés.\n\n#NBA #TeamParieur`;
+  const text = weekTweet(rows, week, total, from, to, all[all.length - 1].day);
   let png = null; try { png = await renderWeek(days, week, total, `${dayFR(from).split(' ').slice(1).join(' ')} – ${dayFR(to).split(' ').slice(1).join(' ')}`); } catch (e) { console.error('bilan semaine', e); }
   if (dry) return { dry: true, semaine: `${from} → ${to}`, text, longueur: text.length, bytes: png?.length, jours: days.map((d) => `${d.label} ${d.marks.filter(Boolean).length}/${d.marks.length}`) };
   const id = await xTweet(text, png ? await xUpload(png, process.env) : null, process.env);
@@ -349,9 +428,9 @@ async function xDefi(dry) {
   await sql.query(`INSERT INTO x_defi (day, tweet_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [today, id]);
   return { tweet: id };
 }
-// Rythme quotidien (nov. 2026) : moins de tweets, mieux ciblés. Par ligue : 1 visuel « lignes du soir » + 1 bilan le lendemain ; 1 sondage Plus/Moins
-// et sa réponse. Les cartes de séries (3 par jour et par ligue : beaucoup d'impressions, presque aucune réaction) ne partent plus toutes seules ;
-// elles restent disponibles à la main avec /run?job=xcards-nba.
+// Rythme quotidien (déc. 2026), heure de Paris : Français de la nuit 9 h, réponse au sondage 10 h, top TTFL 17 h, lignes du soir 18 h, sondage 19 h,
+// et le lundi le bilan de la semaine. #TeamParieur reste sur les lignes seulement : il apporte les vues mais aucune réaction (audit du 25 déc. 2026).
+// Ne partent plus tout seuls, mais restent disponibles à la main : cartes de séries (/run?job=xcards-nba), bilan quotidien des lignes (/run?job=xalgorecap).
 async function xTick() {
   await xTables();
   const out = {}, h = new Date().getUTCHours();
@@ -359,15 +438,16 @@ async function xTick() {
   await run('collect', xCollect);
   await run('collect_cards', xCollectCards);
   await run('collect_autres', xCollectOthers);
-  if (h >= 8) for (const league of ['nba', 'nhl']) {
+  await run('compte', () => xAccount(false));
+  if (h >= 8) for (const league of ['nba', 'nhl'])
     await run('bilan_series_' + league, async () => ((await sql.query(`SELECT enabled FROM x_config WHERE league = $1`, [league]))[0]?.enabled ? xRecap(league, false) : 'désactivé')); // solde des dernières cartes de séries
-    if (league === 'nba') await run('bilan_lignes_' + league, () => xAlgoRecap(league, false)); // lignes : NBA seulement
-  }
-  if (h >= 8) await run('reponse_sondage', () => xPollAnswer(false));
-  if (h >= 9) await run('news', () => xNews(false));
+  await run('francais', () => xFrench(false));
+  if (h >= 9) await run('reponse_sondage', () => xPollAnswer(false));
   if (h >= 10) await run('bilan_semaine', () => xAlgoWeek(false));
+  await run('ttfl', () => xTtfl(false)); // avant les lignes : il rafraîchit les blessures
   await run('lignes_nba', () => xAlgo('nba', false)); // lignes NHL arrêtées (16 nov. 2026) : tirs cadrés non proposés en France
   if (h >= 18) await run('sondage', () => xPoll(false));
+  if (h >= 9 && !JSON.stringify(out).includes('"tweet"')) await run('news', () => xNews(false)); // jamais deux tweets dans la même minute
   return out;
 }
 
@@ -449,6 +529,9 @@ async function runJob(job, q) {
   else if (/^xrecap-(nba|nhl)$/.test(job)) { await xTables(); out.recap = await xRecap(job.slice(7), q.get('post') !== '1'); }
   else if (job === 'gsettle') { out.defi = await (await import('../lib/game.js')).settleGame(); }
   else if (job === 'xpoll') { out.poll = await xPoll(q.get('post') !== '1'); }
+  else if (job === 'xfr') { out.fr = await xFrench(q.get('post') !== '1', q.get('day')); }      // aperçu d'une autre date : &day=AAAA-MM-JJ
+  else if (job === 'xttfl') { out.ttfl = await xTtfl(q.get('post') !== '1', q.get('day')); }
+  else if (job === 'xaccount') { out.compte = await xAccount(q.get('post') !== '1'); }
   else if (job === 'xalgo') { out.algo = await xAlgo(q.get('league') === 'nhl' ? 'nhl' : 'nba', q.get('post') !== '1'); }
   else if (job === 'xalgoweek') { out.week = await xAlgoWeek(q.get('post') !== '1', q.get('force') === '1'); }
   else if (job === 'xalgorecap') { out.algo = await xAlgoRecap(q.get('league') === 'nhl' ? 'nhl' : 'nba', q.get('post') !== '1'); }

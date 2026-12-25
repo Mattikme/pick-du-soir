@@ -3,11 +3,13 @@
 Site de stats NBA/NHL (séries / hit-rate) + publication automatique sur X. Fonction serverless Neon `pickdusoir`.
 
 - `functions/index.js` : routes du site, tâches (`/run?job=...&key=CRON_SECRET`), publication X (cartes, bilans, sondage)
-- `lib/` : stats (trends, site, nhl-site), cartes images (xcards.js, xpost.js), interface (ui.js)
+- `lib/` : stats (trends, site, nhl-site), cartes images (xcards.js, xpost.js), tweets pour les fans (xfans.js, ttfl-top.js), interface (ui.js)
 - `publish.mjs` : publication de la fonction ; `dist/` est généré (esbuild)
 - Variables nécessaires (jamais dans le dépôt) : DATABASE_URL, CRON_SECRET, clés X
 
 Build : `npx esbuild functions/index.js --bundle --minify --platform=node --target=node24 --format=esm --loader:.txt=text --outfile=dist/index.mjs`
+
+Tests : `npm test` (textes des tweets : longueur, noms, mots interdits ; ni base ni réseau)
 
 ## Lignes du soir (Plus/Moins)
 - NBA seulement depuis le 16 nov. 2026 (tirs cadrés NHL non proposés en France) : `/algo?sport=nhl`, `/matchs-nhl-ce-soir` et `/nhl/match/...` redirigent (301) ; plus de tweets ni de sondage NHL. Le modèle NHL reste dans le code.
@@ -22,7 +24,22 @@ Build : `npx esbuild functions/index.js --bundle --minify --platform=node --targ
 - Les lignes de tous les joueurs d'un soir viennent de `nightBoard()` (`lib/lignes.js`, gardé 10 min en mémoire). Sitemap : matchs NBA de J-3 à J+2, joueurs de la saison en cours avec `lastmod` (date du dernier match).
 
 ## Ce qui tourne tout seul
-- `xtick` (toutes les 30 min, 8 h–21 h UTC) : lignes du soir par ligue (NBA 18 h, NHL 20 h, heure de Paris), bilan image du lendemain, sondage Plus/Moins et sa réponse, tweet de nouveauté, relevé des statistiques des tweets, et le lundi le bilan de la semaine (`xalgoweek`).
+- `xtick` (toutes les 30 min, 8 h–21 h UTC) publie les tweets NBA. Heures de Paris :
+
+  | Heure | Tweet | Aperçu à la main |
+  |---|---|---|
+  | 9 h | Les Français de la nuit | `xfr` |
+  | 10 h | Réponse au sondage de la veille | `xpollanswer` |
+  | 11 h, le lundi | Bilan de la semaine | `xalgoweek` |
+  | 17 h | Top TTFL du soir | `xttfl` |
+  | 18 h | Lignes du soir | `xalgo` |
+  | 19 h | Sondage en quatre tranches | `xpoll` |
+
+  Si le premier match commence tôt (Noël, Paris, Manchester), le top TTFL part 1 h 30 avant et les lignes 1 h avant. Un tweet de nouveauté part seulement quand rien d'autre n'est publié au même moment.
+- Aperçu sans publier : `/run?job=xfr&key=CRON_SECRET` ; `&day=AAAA-MM-JJ` pour une autre date (`xfr` et `xttfl`), `&post=1` pour publier.
+- Relevés : statistiques des tweets après 20 h, votes des sondages (`x_poll.votes`), abonnés une fois par jour (`x_account`).
+- Test en cours : `#TTFL` un jour sur deux, noté dans `x_cards.variant`. `#TeamParieur` reste sur les lignes du soir seulement.
+- Ne partent plus tout seuls : cartes de séries (`xcards-nba`), bilan quotidien des lignes (`xalgorecap`).
 - `daily` / `evening` : calendrier, feuilles de match, blessures, séries.
 - Le Défi du soir est arrêté (14 nov. 2026) : `/defi`, `/collection` et `/album` renvoient vers `/algo` ; le code reste dans `lib/game.js`.
 

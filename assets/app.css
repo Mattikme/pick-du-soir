@@ -586,13 +586,14 @@ a.rang-l:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .message .etat { margin-top: 2px; }
 
 /* ---------- Pied de page ---------- */
+.source { margin-top: 48px; color: var(--mute); font-size: 14px; } .source a { text-decoration: underline; text-underline-offset: 3px; }
 .pied { margin-top: 72px; border-top: 1px solid var(--edge); padding: 32px 0 28px; color: var(--mute); font-size: 14px; line-height: 1.5; }
 .pied .colonnes { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 20px; }
 .pied nav:first-of-type { grid-row: span 2; } .pied .marque { grid-column: 1 / -1; max-width: 46ch; } .pied .marque .logo { color: var(--ink); min-height: 0; margin-bottom: 10px; }
 .pied h2 { font: 700 14px/1.4 var(--body); color: var(--ink); margin-bottom: 4px; }
 .pied li a { display: inline-block; padding: 6px 0; } .pied li a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .pied .avis { border-top: 1px solid var(--edge); margin-top: 28px; padding-top: 18px; display: grid; gap: 10px; font-size: 13px; }
-.pied .avis a { text-decoration: underline; text-underline-offset: 3px; }
+.pied .avis a { text-decoration: underline; text-underline-offset: 3px; } a[href^="tel:"] { white-space: nowrap; }
 @media (min-width: 1000px) { .pied .colonnes { grid-template-columns: 2.2fr 1fr 1fr 1fr; gap: 40px; } .pied nav:first-of-type { grid-row: auto; } .pied .marque { grid-column: auto; } .pied .avis { grid-template-columns: 1fr 1fr; gap: 40px; } }
 
 /* ---------- Très petits écrans (320 px) : on garde les chiffres, on retire le décor ---------- */

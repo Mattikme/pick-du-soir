@@ -18,7 +18,7 @@ if (option === '--retour') {
 }
 
 // ---------- essai : les pages principales doivent s'afficher avec les vraies données ----------
-const PAGES = { '/': 'Pick du Soir', '/algo': 'plus ou moins', '/fiabilite': 'réussies', '/matchs-nba-ce-soir': 'Matchs NBA', '/joueurs': 'Joueurs', '/classement': 'Classement', '/nhl': 'NHL', '/a-propos': 'À propos', '/sitemap.xml': '<urlset' };
+const PAGES = { '/': 'Pick du Soir', '/algo': 'plus ou moins', '/fiabilite': 'réussies', '/matchs-nba-ce-soir': 'Matchs NBA', '/francais-nba': 'Français', '/blesses-nba-ce-soir': 'Blessés', '/ttfl-ce-soir': 'TTFL', '/nba-paris-manchester': 'Manchester', '/joueurs': 'Joueurs', '/classement': 'Classement', '/nhl': 'NHL', '/a-propos': 'À propos', '/sitemap.xml': '<urlset' };
 Object.assign(process.env, { DATABASE_URL: base, CRON_SECRET: randomUUID() }); // clé jetable : elle évite seulement la page d'attente
 const site = (await import(new URL('./dist/index.mjs', import.meta.url))).default, rates = [];
 for (const [page, texte] of Object.entries(PAGES)) {

@@ -408,7 +408,7 @@ a.match:hover { background: #171E2A; }
 .simu .prose > :first-child { margin-top: 0; }
 .courbe-abs { display: flex; justify-content: space-between; margin: 8px 34px 0 0; font-size: 12px; line-height: 1.2; color: var(--mute); }
 .cumul { min-width: 0; }
-.cumul figcaption { margin-bottom: 10px; }
+.cumul figcaption { margin-bottom: 10px; } .cumul .note { margin-top: 12px; }
 .petit { font-size: 24px; }
 .points { display: grid; }
 .points .rg { display: grid; grid-template-columns: 134px minmax(0, 1fr); gap: 12px; align-items: center; font-size: 14px; line-height: 1.3; }

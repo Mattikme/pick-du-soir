@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import { algoTweet, weekTweet, pollTweet, pollAnswerTweet, pollRanges, rangeText, xLen } from '../lib/xcards.js';
 import { frTweet, frOrder, frWorth, ttflTweet, club, nightOf } from '../lib/xfans.js';
 
+process.env.DATABASE_URL ||= 'postgres://u:p@ep-test.local.test/pds'; // aucune requête n'est faite ici
+const { NEWS_LIST } = await import('../lib/site.js');
+
 const INCITE = /\b(mise[sz]?|miser|cote[s]?|gagne[rz]?|gains?|rentable|garanti|bookmaker|parie[rz]?)\b/i;
 const check = (t) => {
   assert.ok(xLen(t) <= 280, `${xLen(t)} caractères : ${t}`);
@@ -135,3 +138,10 @@ test('top TTFL : longueur, joueurs incertains, #TTFL au choix', () => {
 });
 
 test('articles des équipes', () => assert.deepEqual(['Bucks', 'Heat', 'Jazz', 'Magic', 'Thunder', '76ers'].map(club), ['les Bucks', 'le Heat', 'le Jazz', 'le Magic', 'le Thunder', 'les 76ers']));
+
+// ---------- nouveautés ----------
+test('le prochain tweet de nouveauté tient dans la limite et ne pousse pas à parier', () => {
+  const { tweet } = NEWS_LIST[0];
+  check(tweet);
+  assert.ok(tweet.length > 250, 'plus court, les mots-clés seraient ajoutés une deuxième fois (functions/index.js, xNews)');
+});

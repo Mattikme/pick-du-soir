@@ -476,12 +476,12 @@ details[open] > summary::after { transform: translateY(4px) rotate(225deg); }
 @media (min-width: 1000px) { .encart { padding: 24px; } .vide { padding: 40px; } }
 
 /* ---------- Fiche joueur et fiche équipe ---------- */
-/* La taille du nom suit la largeur disponible et son mot le plus long (--l : nombre de lettres) */
+/* La taille du nom suit la largeur disponible et son mot le plus long (--l : nombre de lettres ; .53 : largeur par lettre du nom le plus large, Wembanyama) */
 .bandeau { --fond: color-mix(in oklab, var(--eq) 55%, var(--card)); --place: calc(100vw - 2 * var(--marge) - 146px); --max: 50px; position: relative; margin: 0 calc(-1 * var(--marge)); padding: 0 var(--marge); background: var(--fond); display: grid; grid-template-columns: minmax(0, 1fr) 136px; gap: 10px; align-items: end; overflow: hidden; }
 .bandeau .nom { padding: 18px 0 16px; min-width: 0; }
 .bandeau .sur { color: var(--ink); margin-bottom: 6px; } .bandeau .sur a { text-decoration: underline; text-decoration-color: rgb(255 255 255 / .45); text-underline-offset: 3px; }
-.bandeau h1 { font-size: min(var(--max), var(--place) / (var(--l) * .46)); line-height: .9; padding-bottom: .08em; text-wrap: wrap; }
-.bandeau h1 span { display: block; font: 600 18px/1.25 var(--body); }
+.bandeau :is(h1, h2) { font-size: min(var(--max), var(--place) / (var(--l) * .53)); line-height: .9; padding-bottom: .08em; text-wrap: wrap; }
+.bandeau :is(h1, h2) span { display: block; font: 600 18px/1.25 var(--body); }
 .bandeau p { font-size: 15px; line-height: 1.4; } .bandeau .suite { margin-top: 8px; }
 .cadre-photo { display: grid; align-self: end; }
 .cadre-photo > * { grid-area: 1 / 1; }
@@ -496,7 +496,7 @@ details[open] > summary::after { transform: translateY(4px) rotate(225deg); }
 .etiq.doute { background: var(--ink); color: var(--night); }
 @media (min-width: 1000px) {
   .bandeau { --large: min(1160px, 100vw - 2 * var(--marge)); --place: calc(var(--large) - 443px); --max: 108px; margin: 20px 0 0; border-radius: 16px; padding: 0 0 0 36px; grid-template-columns: minmax(0, 1fr) 383px; gap: 24px; }
-  .bandeau .nom { padding: 28px 0 32px; } .bandeau h1 { line-height: .84; } .bandeau h1 span { font-size: 25px; line-height: 1.3; margin-bottom: 4px; } .bandeau p { font-size: 16px; }
+  .bandeau .nom { padding: 28px 0 32px; } .bandeau :is(h1, h2) { line-height: .84; } .bandeau :is(h1, h2) span { font-size: 25px; line-height: 1.3; margin-bottom: 4px; } .bandeau p { font-size: 16px; }
   .bandeau .portrait { width: 383px; height: 280px; object-fit: contain; object-position: 50% 100%; } .bandeau .sans { width: 383px; height: 220px; font-size: 190px; }
   .bandeau.equipe { --place: calc(var(--large) - 72px); --max: 88px; grid-template-columns: minmax(0, 1fr); padding: 0 36px; }
 }
@@ -530,6 +530,26 @@ a.rang-l:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .affiche .centre { padding-top: 4px; font: 800 38px/1 var(--disp); white-space: nowrap; } .affiche .centre small { display: block; font-family: var(--body); font-weight: 400; margin-top: 6px; white-space: normal; }
 .affiche .perd { color: var(--mute); }
 @media (min-width: 1000px) { .affiche .tri { min-width: 88px; font-size: 30px; line-height: 58px; } .affiche b { font-size: 36px; } .affiche .centre { font-size: 60px; } .affiche small { font-size: 14px; } }
+
+/* ---------- Pages des fans : Français de la nuit, Paris et Manchester ---------- */
+.bandeau.vedette { margin-top: 28px; }
+.bandeau h2 a:hover { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; }
+.bandeau .perf { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 10px; }
+.perf b { font: 800 34px/1 var(--disp); }
+.rdvs { margin-top: 24px; }
+.rdv { gap: 6px; }
+.rdv .sur { display: flex; justify-content: space-between; align-items: center; margin: 0; }
+.rdv .jours-avant { font: 800 24px/1 var(--disp); color: var(--ball); }
+.rdv h2 { font-size: 40px; line-height: 1; }
+.rdv .heure { color: var(--mute); font-size: 15px; } .rdv .heure b { font: 800 26px/1.1 var(--disp); color: var(--ink); margin-right: 6px; }
+.rdv .lieu { color: var(--mute); font-size: 15px; margin-bottom: 10px; }
+.matchs.une-col { grid-template-columns: minmax(0, 1fr); }
+.table .n > .mini { margin-left: auto; }
+@media (min-width: 1000px) { .liens.quatre { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.pli .repos { padding: 8px 0 4px; gap: 12px 40px; }
+.absents.chiffres-a li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.absents .apport { flex: none; font: 400 13px/1 var(--body); color: var(--mute); } .absents .apport b { font: 800 21px/1 var(--disp); color: var(--ink); }
+@media (min-width: 1000px) { .bandeau.vedette { margin-top: 36px; } .perf b { font-size: 48px; } .rdv h2 { font-size: 52px; } .rdv .heure b { font-size: 32px; } }
 
 /* ---------- Formulaire ---------- */
 .formulaire { display: grid; gap: 18px; margin-top: 24px; max-width: 620px; }

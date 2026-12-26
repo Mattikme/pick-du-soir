@@ -6,6 +6,7 @@ import { usDate } from '../lib/ttfl.js';
 import { STATS } from '../lib/trends.js';
 import { nhlVisual, nhlVisualSource } from '../lib/nhl-site.js';
 import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, recapTweet, pollTweet, pollAnswerTweet, isStar, algoTweet, weekTweet, semaineTxt, renderWeek } from '../lib/xcards.js';
+import { pourImage } from '../lib/cartes.js';
 import { frenchNight, frWorth, frOrder, frTweet, renderFr, ttflTop, ttflTweet, renderTtfl, club, nightOf } from '../lib/xfans.js';
 import { syncLineups } from '../lib/lineups.js';
 import { algoRows, algoTables, settled, lineText } from '../lib/algo.js';
@@ -13,7 +14,7 @@ import { fr1, statName, won } from '../lib/lignes.js';
 import { saveLines } from '../lib/lignes-figees.js';
 import { nhlSchedule, nhlPending, nhlRosters, nhlInjuries, nhlTrends, nhlBootstrap, nhlBackfill } from '../lib/nhl.js';
 import { syncSchedule, ingestPending, backfill, syncInjuries, buildTrends, bootstrap, log, sql } from '../lib/jobs.js';
-import { carte, pourImage } from '../lib/cartes.js';
+import { carte } from '../lib/cartes.js';
 import { isAdmin } from '../lib/acces.js';
 import { web, controle, enTetes } from '../lib/web.js';
 

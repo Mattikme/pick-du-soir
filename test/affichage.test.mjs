@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 process.env.DATABASE_URL ||= 'postgres://u:p@ep-test.local.test/pds'; // aucune requête n'est faite ici
-const { dateValide, fr1, fr1f, instantParis, leNom, minSec, nomStat, ordinal, phase, plur, quand, rendezVous, soirFR } = await import('../lib/format.js');
-const { forme, raisons, sens } = await import('../lib/ui.js');
+const { dateValide, fr1, fr1f, heureSoir, instantParis, leNom, minSec, nomStat, ordinal, phase, plur, quand, rendezVous, soirFR } = await import('../lib/format.js');
+const { affiche, forme, raisons, sens } = await import('../lib/ui.js');
 
 const texte = (html) => html.replace(/<[^>]+>/g, '');
 
@@ -26,6 +26,10 @@ test('une soirée américaine se lit en heure de Paris', () => {
   assert.equal(soirFR('2026-12-25', '2026-12-26T01:00:00Z'), 'nuit du vendredi 25 au samedi 26 décembre');
   assert.equal(new Date(instantParis('2026-07-01', 18)).toISOString(), '2026-07-01T16:00:00.000Z');
   assert.deepEqual([dateValide('2026-02-29'), dateValide('2028-02-29')], [false, true]);
+});
+test('une carte dit qui joue chez qui, et le jour d\'un match d\'après minuit', () => {
+  assert.deepEqual([affiche({ team: 'DEN', opp: 'GSW', home: false }), affiche({ team: 'MIN', opp: 'OKC', home: true })], ['DEN chez GSW', 'MIN reçoit OKC']);
+  assert.deepEqual([heureSoir('2026-12-25T19:30:00Z'), heureSoir('2026-12-26T03:30:00Z'), heureSoir(null)], ['20h30', 'sam.\u00a04h30', '']);
 });
 test('un match commencé n\'est plus annoncé', () => {
   const m = (h, plus = {}) => ({ d: '2026-12-25', home: 'BOS', away: 'MIA', start_utc: new Date(Date.now() + h * 36e5).toISOString(), done: false, hs: null, vs: null, ...plus });

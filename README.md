@@ -8,10 +8,11 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - `lib/pages-*.js` : une page ou une famille de pages par fichier. `lib/layout.js` : gabarit, menus, balises de partage. `lib/ui.js` : cartes, graphiques, listes. `lib/format.js` : dates, heures de Paris, noms et couleurs d'équipes.
 - `assets/` : styles, script du navigateur, polices et icônes, embarqués dans le site à la construction. Aucun script ni style ne vient d'ailleurs (politique de sécurité `CSP` dans `lib/web.js`) : pas de script écrit dans une page.
 - `lib/soir.js` (matchs et lignes de la prochaine soirée), `lib/saison.js` (moyennes, rangs, classements), `lib/bilan.js` (résultats des lignes publiées), `lib/pourquoi.js` (ce qui fait pencher une estimation).
-- `lib/jobs.js`, `lib/nhl.js` : récupération des matchs, feuilles de match et blessures. `lib/xcards.js`, `lib/xpost.js`, `lib/site.js` : images et textes pour X.
+- `lib/jobs.js`, `lib/nhl.js` : récupération des matchs, feuilles de match et blessures. `lib/xcards.js`, `lib/xpost.js`, `lib/site.js` : images et textes pour X. `lib/xfans.js`, `lib/ttfl-top.js` : les Français de la nuit et le top TTFL.
 
 ## Construire et mettre en ligne
 - `npm ci`, puis `npm run build` : tout le site dans `dist/index.mjs`.
+- `npm test` : textes des tweets (longueur, noms, mots interdits) et dessin des images, sans base ni réseau.
 - `node publish.mjs <fichier contenant l'adresse de la base>` : essaie les pages principales avec les vraies données, garde la version en ligne sous l'identifiant `prev`, puis publie dans la table `code_bundle`. Le site prend la nouvelle version en 20 secondes. `--essai` : essayer sans publier. `--retour` : remettre la version précédente.
 - Fusionner sur GitHub ne met pas en ligne tout de suite, mais le réentraînement hebdomadaire construit et publie `main` : ce qui est fusionné finit donc en ligne.
 - `functions/loader.js` est le seul code déployé dans la fonction Neon. Le modifier demande de redéployer la fonction.
@@ -32,7 +33,24 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - Tests : `node --test`.
 
 ## Ce qui tourne tout seul
-- `xtick` (toutes les 30 min, 8 h–21 h UTC) : lignes du soir NBA vers 18 h (heure de Paris), bilan du lendemain, sondage et sa réponse, tweet de nouveauté, relevé des statistiques des tweets, et le lundi le bilan de la semaine (`xalgoweek`).
+- `xtick` (toutes les 30 min, 8 h–21 h 30 UTC) publie les tweets NBA, un seul par passage. Heures de Paris (l'été, la tâche commence à 10 h : les deux tweets du matin partent à 10 h et 10 h 30) :
+
+  | Heure | Tweet | Aperçu à la main |
+  |---|---|---|
+  | 9 h | Les Français de la nuit | `xfr` |
+  | 10 h | Réponse au sondage de la veille | `xpollanswer` |
+  | 11 h, le lundi | Bilan de la semaine | `xalgoweek` |
+  | 17 h | Top TTFL du soir | `xttfl` |
+  | 18 h | Lignes du soir | `xalgo` |
+  | 19 h | Sondage en quatre tranches | `xpoll` |
+
+  Si le premier match commence tôt (Noël, Paris, Manchester), le top TTFL part 1 h 30 avant et les lignes 1 h avant. Un tweet de nouveauté part seulement quand rien d'autre n'est publié au même moment.
+- Jamais deux fois le même tweet : chaque envoi est réservé dans la table `x_envois` (une clé par tweet et par jour). Pour en republier un à la main, effacer sa ligne.
+- Images : couleurs et formes du site, dans `C` (`lib/xpost.js`) et `cadre` (`lib/xcards.js`). La mention « Stats : NBA.com » est exigée par les conditions de NBA.com (article 9).
+- Aperçu sans publier : `/run?job=xfr&key=CRON_SECRET` ; `&day=AAAA-MM-JJ` pour une autre date (`xfr` et `xttfl`), `&post=1` pour publier.
+- Relevés : statistiques des tweets après 20 h, votes des sondages (`x_poll.votes`), abonnés une fois par jour (`x_account`).
+- Test en cours : `#TTFL` un jour sur deux, noté dans `x_cards.variant`. `#TeamParieur` reste sur les lignes du soir seulement.
+- Ne partent plus tout seuls : cartes de séries (`xcards-nba`), bilan quotidien des lignes (`xalgorecap`).
 - `daily` (9 h UTC) et `evening` (21 h UTC) : calendrier, feuilles de match, blessures, séries, lignes gardées par match. Une étape en panne n'arrête pas les autres ; la tâche finit en erreur et Neon la relance. `daily` efface aussi les données arrivées à leur durée de conservation (`/confidentialite`).
 - Le Défi du soir est arrêté depuis le 14 nov. 2026 : `/defi`, `/collection` et `/album` renvoient vers `/algo`.
 

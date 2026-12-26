@@ -9,6 +9,7 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - `lib/pages-fans.js` et `lib/fans.js` : pages à partager (Français de la nuit, blessés du soir, TTFL ce soir, Paris et Manchester). Ni ligne, ni cote, ni mot de pari sur ces pages. La liste des Français est dans `lib/fans.js`. Tests : `node --test`.
 - `lib/lieux.js` : matchs délocalisés, à compléter chaque été. `lib/injury-fr.js` : brèves de blessures en français et statut d'un joueur pour une soirée. En journée, `xtick` refait le relevé des absents NBA s'il a plus de 45 minutes.
 - `assets/` : styles, script du navigateur, polices et icônes, embarqués dans le site à la construction. Aucun script ni style ne vient d'ailleurs (politique de sécurité `CSP` dans `lib/web.js`) : pas de script écrit dans une page.
+- `lib/direct.js` : score final affiché dès la fin du match, lu chez NBA.com quand la page s'ouvre, sans rien écrire en base. Il se lit avec `scoreDe(m)` (`lib/format.js`), pour l'affichage seulement ; `m.done` et les feuilles de match attendent le relevé du matin.
 - `lib/soir.js` (matchs et lignes de la prochaine soirée), `lib/saison.js` (moyennes, rangs, classements), `lib/bilan.js` (résultats des lignes publiées), `lib/pourquoi.js` (ce qui fait pencher une estimation).
 - `lib/jobs.js`, `lib/nhl.js` : récupération des matchs, feuilles de match et blessures. `lib/xcards.js`, `lib/xpost.js`, `lib/site.js` : images et textes pour X. `lib/xfans.js`, `lib/ttfl-top.js` : les Français de la nuit et le top TTFL.
 

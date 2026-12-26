@@ -371,7 +371,6 @@ async function xTick() {
   if (h >= 9) await run('news', () => xNews(false));
   if (h >= 10) await run('bilan_semaine', () => xAlgoWeek(false));
   await run('lignes_nba', () => xAlgo('nba', false)); // lignes NHL arrêtées (16 nov. 2026) : tirs cadrés non proposés en France
-  await run('cotes', importCotes); // après la publication : la cote arrive au passage suivant
   if (h >= 18) await run('sondage', () => xPoll(false));
   return out;
 }
@@ -458,6 +457,8 @@ async function runJob(job, q) {
   else if (job === 'xme') out.me = (await xMe(process.env)).data;
   else if (/^x(post|dry)-(nba|nhl)$/.test(job)) { const [, mode, lg] = job.match(/^x(post|dry)-(nba|nhl)$/); out.x = await xPost(lg, mode === 'dry'); }
   else throw new Error(`job inconnu : ${job}`);
+  // Après les tweets : si le relevé des cotes traîne ou échoue, tout le reste est déjà fait. La cote d'une ligne arrive au passage qui suit sa publication.
+  if (job === 'xtick') out.cotes = await importCotes().catch((e) => ({ error: String(e).slice(0, 300) }));
   return out;
 }
 

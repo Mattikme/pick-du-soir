@@ -401,7 +401,7 @@ a.match:hover { background: #171E2A; }
 .courbe .bulle b { display: block; font: 800 19px/1.1 var(--disp); }
 .courbe .bulle small { font-size: 13px; line-height: 1.3; color: var(--mute); }
 .simu { margin-top: 32px; align-items: start; }
-.simu > * { min-width: 0; }
+.simu > * { min-width: 0; margin: 0; }
 #simulation .chiffres small { margin-left: 0; }
 .simu figcaption { margin-bottom: 14px; }
 .simu .prose > :first-child { margin-top: 0; }

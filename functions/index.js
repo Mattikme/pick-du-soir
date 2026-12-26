@@ -548,7 +548,7 @@ async function runJob(job, q) {
   else if (job === 'trends') out.trends = await buildTrends(q.get('date') || undefined);
   else if (job === 'pagecheck') {   // rend les pages principales et note leur taille (contrôle)
     const [j] = await sql.query(`SELECT slug FROM players ORDER BY last_game_date DESC NULLS LAST LIMIT 1`), [h] = await sql.query(`SELECT slug FROM nhl_players WHERE on_roster ORDER BY last_game_date DESC NULLS LAST LIMIT 1`);
-    Object.assign(out, await controle(['/', '/algo', '/fiabilite', '/matchs-nba-ce-soir', '/joueurs', '/joueurs?sport=nhl', '/classement', '/classement?l=nhl', '/nhl', '/equipe/celtics', '/nhl/equipe/kraken', ...(j ? [`/joueur/${j.slug}`] : []), ...(h ? [`/nhl/joueur/${h.slug}`] : [])]));
+    Object.assign(out, await controle(['/', '/algo', '/fiabilite', '/matchs-nba-ce-soir', '/joueurs', '/nhl/joueurs', '/classement', '/nhl/classement', '/nhl', '/equipe/celtics', '/nhl/equipe/kraken', ...(j ? [`/joueur/${j.slug}`] : []), ...(h ? [`/nhl/joueur/${h.slug}`] : [])]));
   }
   else if (job === 'xtick') { out.absences = await absencesFraiches(); out.x = await xTick(); } // toutes les 30 min en journée : absences à jour pour le site et les lignes de 18 h
   else if (/^xcards-(nba|nhl)$/.test(job)) out.cards = await xCards(job.slice(7), q.get('post') !== '1', q.get('set') || undefined);

@@ -123,7 +123,7 @@ test('page Résultats : la simulation porte sur les lignes jouées du bilan, ave
   const lignes = Array.from({ length: 42 }, (_, i) => ({ day: jour(i), rank: 1, pid: 7, gid: `g${i}`, name: 'Jamal Murray', stat: 'pts', line: 20.5, p: 0.6, side: 'plus', slug: 'jamal-murray', minutes: i === 40 ? 0 : 30, pts: i % 2 ? 25 : 15, reb: 0, ast: 0, tpm: 0, stl: 0, blk: 0, lu: true }));
   decor({ bilan: lignes, enBase: lignes.filter((_, i) => i !== 41).map((l) => enregistree({ day: l.day, gid: l.gid, odds: 2 })) });
   const h = await simulationHtml(); // 42 lignes : 40 jouées avec une cote (20 réussies), une non jouée, une sans cote
-  assert.match(h, /20<i>\/40<\/i><small>50 %/); assert.match(h, /Solde fictif<\/dt><dd>0<small>unité/); assert.match(h, /1 ligne jouée sur 41 n'a pas de cote/);
+  assert.match(h, /20<i>\/40<\/i> <small>50 %/); assert.match(h, /Solde fictif<\/dt><dd>0 <small>unité/); assert.match(h, /1 ligne jouée sur 41 n'a pas de cote/);
 });
 
 // ---------- historique (etude/cotes.mjs) ----------

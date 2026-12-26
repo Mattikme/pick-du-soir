@@ -79,7 +79,7 @@
     const montre = (e) => {
       const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 100, p = points.reduce((a, q) => (Math.abs(q[0] - x) < Math.abs(a[0] - x) ? q : a));
       vu.hidden = false; vu.style.setProperty('--x', p[0] + '%'); vu.style.setProperty('--y', p[1] + '%'); [valeur.textContent, legende.textContent] = [p[2], p[3]];
-      const m = bulle.offsetWidth / 2; bulle.style.left = Math.max(m, Math.min(r.width - m, p[0] / 100 * r.width)) + 'px';
+      const m = bulle.offsetWidth / 2; bulle.style.left = `clamp(${m}px, ${p[0]}%, calc(100% - ${m}px))`; // jamais hors de la courbe, même après une rotation de l'écran
     };
     c.addEventListener('pointermove', montre); c.addEventListener('pointerdown', montre);
     c.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') vu.hidden = true; });

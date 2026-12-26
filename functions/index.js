@@ -8,6 +8,7 @@ import { nhlVisual, nhlVisualSource } from '../lib/nhl-site.js';
 import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, renderBilanPds, recapTweet, pollTweet, isStar, algoTweet, renderWeek } from '../lib/xcards.js';
 import { algoRows, algoTables, settled, lineText } from '../lib/algo.js';
 import { fr1, statName, won } from '../lib/lignes.js';
+import { importCotes } from '../lib/cotes.js';
 import { saveLines } from '../lib/lignes-figees.js';
 import { NHL_TEAMS } from '../lib/nhl.js';
 import { nhlSchedule, nhlPending, nhlRosters, nhlInjuries, nhlTrends, nhlBootstrap, nhlBackfill } from '../lib/nhl.js';
@@ -449,12 +450,15 @@ async function runJob(job, q) {
   else if (job === 'xalgorecap') { out.algo = await xAlgoRecap(q.get('league') === 'nhl' ? 'nhl' : 'nba', q.get('post') !== '1'); }
   else if (job === 'xpollanswer') { out.answer = await xPollAnswer(q.get('post') !== '1'); }
   else if (job === 'xdefi') { out.defi = await xDefi(q.get('post') !== '1'); }
+  else if (job === 'cotes') out.cotes = await importCotes();
   else if (job === 'xnews') { out.news = await xNews(q.get('post') !== '1'); }
   else if (job === 'lineups') { const { syncLineups } = await import('../lib/lineups.js'); out.lineups = await syncLineups(sql); out.sample = await sql.query(`SELECT name, pct, starter FROM lineups WHERE pct <= 50 LIMIT 12`); }
   else if (job === 'xstats') { await xTables(); out.stats = await xStats(); out.collect = await xCollect(); }
   else if (job === 'xme') out.me = (await xMe(process.env)).data;
   else if (/^x(post|dry)-(nba|nhl)$/.test(job)) { const [, mode, lg] = job.match(/^x(post|dry)-(nba|nhl)$/); out.x = await xPost(lg, mode === 'dry'); }
   else throw new Error(`job inconnu : ${job}`);
+  // Après les tweets : si le relevé des cotes traîne ou échoue, tout le reste est déjà fait. La cote d'une ligne arrive au passage qui suit sa publication.
+  if (job === 'xtick') out.cotes = await importCotes().catch((e) => ({ error: String(e).slice(0, 300) }));
   return out;
 }
 

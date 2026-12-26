@@ -24,6 +24,13 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - Réentraîner : `DATABASE_URL=... node etude/dump.mjs`, puis `python3 etude/lignes.py nba v` et `python3 etude/lignes.py nhl v`, `node etude/assemble.mjs .` (écrit `lib/lignes-model.js`), et vérifier avec `node etude/parite.mjs nba .` puis `nhl` (0 écart attendu). Tout cela est enchaîné par `etude/reentrainement.sh`, lancé chaque semaine par GitHub Actions (`.github/workflows/reentrainement.yml`, tenté deux fois par jour, exécuté si le dernier réentraînement date de plus de 6 jours, secret `DATABASE_URL` requis). Le modèle n'est publié que si les contrôles de `etude/controle.mjs` et l'essai des pages passent ; la version précédente est remise en ligne si le site ne répond plus correctement.
 - Test hors échantillon (janv.–nov. 2026) : 4 premières lignes du soir réussies à 66,6 % en NBA (464 lignes) et 64,3 % en NHL (516 lignes).
 
+## Cotes et simulation
+- `lib/cotes.js` : meilleure cote de chaque ligne publiée, chez les opérateurs agréés par l'ANJ seulement (liste en tête du fichier). Paris Hub relève les cotes à partir de la publication ; la tâche `cotes` (à chaque `xtick`, ou `/run?job=cotes`) recopie dans `algo_picks` la meilleure cote du premier relevé qui trouve la ligne (`odds`, `odds_book`, `odds_at`, `odds_src`).
+- La cote porte sur la ligne exacte : même joueur, même stat, même demi-point, même côté. Sinon, pas de cote, et la ligne n'entre pas dans la simulation. Une cote enregistrée n'est jamais modifiée.
+- `lib/cotes-historique.js` : cotes des lignes publiées avant le 25 déc. 2026, retrouvées après coup dans l'historique d'OddsPapi, avec la même règle (`odds_src = 'historique'`). Fichier généré par `etude/cotes.mjs`.
+- Simulation (`/fiabilite`) : une unité fictive par ligne, à partir de 30 lignes avec une cote. Jamais d'euros, de lien vers un opérateur ni de promesse.
+- Tests : `node --test`.
+
 ## Ce qui tourne tout seul
 - `xtick` (toutes les 30 min, 8 h–21 h UTC) : lignes du soir NBA vers 18 h (heure de Paris), bilan du lendemain, sondage et sa réponse, tweet de nouveauté, relevé des statistiques des tweets, et le lundi le bilan de la semaine (`xalgoweek`).
 - `daily` (9 h UTC) et `evening` (21 h UTC) : calendrier, feuilles de match, blessures, séries, lignes gardées par match. Une étape en panne n'arrête pas les autres ; la tâche finit en erreur et Neon la relance. `daily` efface aussi les données arrivées à leur durée de conservation (`/confidentialite`).
@@ -35,4 +42,4 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 ## Base
 - `migrations/` : scripts à exécuter une fois sur la base avant de publier la version correspondante.
 
-Légal (ANJ) : statistiques informatives, repère « 18+ » sur les lignes et les résultats, mention « pas un conseil de pari » en pied de page.
+Légal (ANJ) : statistiques informatives, repère « 18+ » sur les lignes et les résultats, mention « pas un conseil de pari » en pied de page. Cotes d'opérateurs agréés seulement, sur `/algo` et `/fiabilite`, jamais dans les tweets, les images ni l'accueil.

@@ -38,21 +38,26 @@ function verifier(out) {
 // La place est réservée en base AVANT l'envoi : si Neon livre deux fois le même déclenchement, ou si la base coupe juste après l'envoi, rien ne part en double.
 // Rend { id } quand X confirme, { id: null } quand sa réponse s'est perdue (le tweet est peut-être en ligne, on ne retente pas), null si la place était déjà prise.
 // Si X refuse (erreur 4xx) ou si l'image ne passe pas, la place est rendue et l'erreur remonte : le passage suivant réessaie.
-// avant / annule : ce qui doit être enregistré avant l'envoi, et comment le retirer si rien n'est parti.
-async function tweetUnique(cle, text, { png = null, reply = null, poll = null, avant = null, annule = null } = {}) {
+// avant / annule : ce qui doit être enregistré avant l'envoi, et comment le retirer si rien n'est parti. apres(id) : l'enregistrement du tweet, retenté si la base flanche.
+async function tweetUnique(cle, text, { png = null, reply = null, poll = null, avant = null, annule = null, apres }) {
   await sql.query(`CREATE TABLE IF NOT EXISTS x_envois (cle text PRIMARY KEY, ts timestamptz DEFAULT now())`);
   if (!(await sql.query(`INSERT INTO x_envois (cle) VALUES ($1) ON CONFLICT DO NOTHING RETURNING cle`, [cle])).length) return null;
-  let envoi = false;
+  let envoi = false, id = null;
   try {
     const media = png ? await xUpload(png, process.env) : null;
     if (avant) await avant();
     envoi = true;
-    return { id: (await xTweet(text, media, process.env, reply, poll)) ?? null };
+    id = (await xTweet(text, media, process.env, reply, poll)) ?? null;
   } catch (e) {
-    if (envoi && !(e.status >= 400 && e.status < 500)) { console.error('tweet : réponse de X perdue', cle, e); return { id: null }; }
-    if (annule) await annule();
-    await sql.query(`DELETE FROM x_envois WHERE cle = $1`, [cle]);
-    throw e;
+    if (!envoi || (e.status >= 400 && e.status < 500)) {
+      if (annule) await annule();
+      await sql.query(`DELETE FROM x_envois WHERE cle = $1`, [cle]);
+      throw e;
+    }
+    console.error('tweet : réponse de X perdue', cle, e);
+  }
+  for (let essai = 1; ; essai++) {
+    try { await apres(id); return { id }; } catch (e) { if (essai === 3) throw e; await new Promise((ok) => setTimeout(ok, 1000 * essai)); }
   }
 }
 const DEJA = 'déjà envoyé';
@@ -146,10 +151,9 @@ async function xPoll(dry) {
   const { text, options, ranges } = pollTweet({ name: c.name, opp: club(opp.name), when: nightOf(c.start_utc) === 'hier soir' ? 'ce soir' : 'cette nuit', avg: c.avg10, vals: games.map((g) => g.pts) });
   if (dry) return { dry: true, text, options };
   const minutes = Math.min(720, Math.floor((new Date(c.start_utc).getTime() - Date.now()) / 6e4) - 5);
-  const envoi = await tweetUnique(`sondage:${today}`, text, { poll: { options, duration_minutes: minutes } });
-  if (!envoi) return DEJA;
-  await sql.query(`INSERT INTO x_poll (day, tweet_id, pid, name, league, stat, gid, line, kind) VALUES ($1, $2, $3, $4, 'nba', 'pts', $5, $6, 'tranches') ON CONFLICT DO NOTHING`, [today, envoi.id, c.player_id, c.name, String(c.game_id), ranges.join(',')]);
-  return { tweet: envoi.id, joueur: c.name };
+  const envoi = await tweetUnique(`sondage:${today}`, text, { poll: { options, duration_minutes: minutes },
+    apres: (id) => sql.query(`INSERT INTO x_poll (day, tweet_id, pid, name, league, stat, gid, line, kind) VALUES ($1, $2, $3, $4, 'nba', 'pts', $5, $6, 'tranches') ON CONFLICT DO NOTHING`, [today, id, c.player_id, c.name, String(c.game_id), ranges.join(',')]) });
+  return envoi ? { tweet: envoi.id, joueur: c.name } : DEJA;
 }
 // Votes d'un sondage terminé, lus une seule fois sur X puis gardés en base ([] : illisibles)
 async function pollVotes(ids) {
@@ -193,10 +197,8 @@ async function xPollAnswer(dry) {
       ? `🗳️ Réponse au sondage d'hier : ${r.name}, plus ou moins de ${line} ?\n\n${ok ? '📈 Les « Plus » avaient raison' : '📉 Les « Moins » avaient raison'} : ${who} termine avec ${val} ${statName(stat, val)}.\n\nNouveau sondage ce soir.\n\nStats informatives, pas un conseil de pari.`
       : `🗳️ Réponse au sondage d'hier : ${r.name}${line ? ' : ' + line : ''} ?\n\n${ok ? '✅ Les « Oui » avaient raison' : '❌ Les « Non » avaient raison'} : ${who} termine avec ${val} ${unit} (palier ${thr}+).\n\n${ok ? 'Bravo à ceux qui y ont cru.' : 'Bien vu pour ceux qui ont voté Non.'} Nouveau sondage ce soir.\n\nStats informatives, pas un conseil de pari.`;
     if (dry) { out.push({ dry: true, day: r.day, text }); continue; }
-    const envoi = await tweetUnique(`reponse:${r.day}`, text, { reply: r.tweet_id });
-    if (!envoi) { out.push({ day: r.day, skip: DEJA }); continue; }
-    await sql.query(`UPDATE x_poll SET answer_id = $2 WHERE day = $1`, [r.day, envoi.id]);
-    out.push({ day: r.day, tweet: envoi.id });
+    const envoi = await tweetUnique(`reponse:${r.day}`, text, { reply: r.tweet_id, apres: (id) => sql.query(`UPDATE x_poll SET answer_id = $2 WHERE day = $1`, [r.day, id ?? 'inconnu']) });
+    out.push(envoi ? { day: r.day, tweet: envoi.id } : { day: r.day, skip: DEJA });
   }
   return out.length ? out : 'rien à répondre';
 }
@@ -230,11 +232,10 @@ async function xAlgo(league, dry) {
   // les lignes sont enregistrées avant l'envoi : une ligne publiée est toujours comptée dans les résultats, même si la base ou X flanche ensuite
   const envoi = await tweetUnique(`lignes:${league}:${today}`, text, { png,
     avant: async () => { for (const [i, c] of st.cards.entries()) await sql.query(`INSERT INTO algo_picks (day, rank, pid, name, stat, thr, p, gid, side, league) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`, [today, i + 1, c.pid, c.name, c.stat, c.thr, c.prob, c.gid, c.side, league]); },
-    annule: () => sql.query(`DELETE FROM algo_picks WHERE day = $1 AND league = $2`, [today, league]) });
-  if (!envoi) return DEJA;
-  await sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot, picks) VALUES ($1,$2,'algo',$3,$4,$5,$6) ON CONFLICT DO NOTHING`, [league, today, envoi.id, text, slot, JSON.stringify(picksOf(st))]);
+    annule: () => sql.query(`DELETE FROM algo_picks WHERE day = $1 AND league = $2`, [today, league]),
+    apres: (id) => sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot, picks) VALUES ($1,$2,'algo',$3,$4,$5,$6) ON CONFLICT DO NOTHING`, [league, today, id, text, slot, JSON.stringify(picksOf(st))]) });
   // Plus de réponse avec lien sous les tweets (6 déc. 2026) : une impression par réponse, crédits X perdus pour rien
-  return { tweet: envoi.id };
+  return envoi ? { tweet: envoi.id } : DEJA;
 }
 // Stats X des bilans, sondages, bilans de la semaine et réponses avec lien (colonnes ajoutées le 30 nov. 2026)
 async function xCollectOthers() {
@@ -284,10 +285,8 @@ async function xFrench(dry, dayOpt) {
   const order = frOrder(rows), text = frTweet(rows, { ask: Math.floor(Date.parse(day) / 864e5) % 2 === 1 }); // la question tombe les matins où les lignes du soir n'en posent pas
   const png = await renderFr(order, dayFR(day), tc);
   if (dry) return { dry: true, day, text, bytes: png.length };
-  const envoi = await tweetUnique(`francais:${day}`, text, { png });
-  if (!envoi) return DEJA;
-  await sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot) VALUES ('nba', $1, 'fr', $2, $3, '09:00') ON CONFLICT DO NOTHING`, [day, envoi.id, text]);
-  return { tweet: envoi.id };
+  const envoi = await tweetUnique(`francais:${day}`, text, { png, apres: (id) => sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot) VALUES ('nba', $1, 'fr', $2, $3, '09:00') ON CONFLICT DO NOTHING`, [day, id, text]) });
+  return envoi ? { tweet: envoi.id } : DEJA;
 }
 async function xTtfl(dry, dayOpt) {
   await xTables();
@@ -306,10 +305,8 @@ async function xTtfl(dry, dayOpt) {
   const n = Math.floor(Date.parse(day) / 864e5), tag = n % 2 === 0, ask = Math.floor(n / 2) % 2 === 0; // #TTFL un jour sur deux, question deux jours sur quatre : les deux effets se mesurent séparément
   const text = ttflTweet(top, { tag, ask }), png = await renderTtfl(top, dayFR(day), tc);
   if (dry) return { dry: true, day, text, bytes: png.length };
-  const envoi = await tweetUnique(`ttfl:${day}`, text, { png });
-  if (!envoi) return DEJA;
-  await sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot, variant) VALUES ('nba', $1, 'ttfl', $2, $3, '17:00', $4) ON CONFLICT DO NOTHING`, [day, envoi.id, text, `${tag ? '#TTFL' : 'sans #TTFL'}, ${ask ? 'question' : 'joueur en forme'}`]);
-  return { tweet: envoi.id };
+  const envoi = await tweetUnique(`ttfl:${day}`, text, { png, apres: (id) => sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot, variant) VALUES ('nba', $1, 'ttfl', $2, $3, '17:00', $4) ON CONFLICT DO NOTHING`, [day, id, text, `${tag ? '#TTFL' : 'sans #TTFL'}, ${ask ? 'question' : 'joueur en forme'}`]) });
+  return envoi ? { tweet: envoi.id } : DEJA;
 }
 // Bilan des lignes de la veille : image ✅/❌ + total depuis le lancement, ratés compris
 async function xAlgoRecap(league, dry) {
@@ -341,10 +338,8 @@ async function xAlgoRecap(league, dry) {
   const items = mine.map((k) => ({ name: k.name, ok: k.ok, val: k.val, short: statName(k.stat, k.val), goal: label(k) }));
   let png = null; try { png = row.old ? null : await renderBilanPds(league, mine.map((k) => ({ name: shortName(k.name), ok: k.ok, val: k.val, goal: label(k) })), tot, dayFR(row.day)).catch((e) => (console.error('bilan pds', e), null)); png = png || await renderRecap(league, items, dayFR(row.day), null, null, ['LIGNES', 'RÉUSSIES', 'LES LIGNES DU SOIR'], row.old ? null : { ok: tok, n: tot.length }); } catch (e) { console.error('bilan lignes', e); }
   if (dry) return { dry: true, day: row.day, text, longueur: text.length, bytes: png?.length };
-  const envoi = await tweetUnique(`bilan:${league}:${row.day}`, text, { png });
-  if (!envoi) return DEJA;
-  await sql.query(`INSERT INTO algo_recaps (day, league, tweet_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [row.day, league, envoi.id]);
-  return { tweet: envoi.id };
+  const envoi = await tweetUnique(`bilan:${league}:${row.day}`, text, { png, apres: (id) => sql.query(`INSERT INTO algo_recaps (day, league, tweet_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [row.day, league, id]) });
+  return envoi ? { tweet: envoi.id } : DEJA;
 }
 // Bilan de la semaine (le lundi, heure de Paris) : les lignes NBA des 7 derniers jours, jour par jour. Même total que la page Résultats
 const parisDate = (t = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date(t));
@@ -367,10 +362,8 @@ async function xAlgoWeek(dry, force) {
   const text = weekTweet(rows, week, total, from, to, all[all.length - 1].day);
   let png = null; try { png = await renderWeek(days, week, total, `${dayFR(from).split(' ').slice(1).join(' ')} – ${dayFR(to).split(' ').slice(1).join(' ')}`); } catch (e) { console.error('bilan semaine', e); }
   if (dry) return { dry: true, semaine: `${from} → ${to}`, text, longueur: text.length, bytes: png?.length, jours: days.map((d) => `${d.label} ${d.marks.filter(Boolean).length}/${d.marks.length}`) };
-  const envoi = await tweetUnique(`semaine:${from}`, text, { png });
-  if (!envoi) return DEJA;
-  await sql.query(`INSERT INTO algo_weeks (week, tweet_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [from, envoi.id]);
-  return { tweet: envoi.id };
+  const envoi = await tweetUnique(`semaine:${from}`, text, { png, apres: (id) => sql.query(`INSERT INTO algo_weeks (week, tweet_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [from, id]) });
+  return envoi ? { tweet: envoi.id } : DEJA;
 }
 // Tweets en cartes : une image 2x2 par thème, créneaux fixes (heure de Paris)
 async function xCards(league, dry, only) {
@@ -392,10 +385,10 @@ async function xCards(league, dry, only) {
     // une seule publication par passage du cron (évite les rafales)
     try { await loadHist(sql, league, st.cards, STATS); } catch {}
     const png = await renderCards(st);
-    const envoi = await tweetUnique(`cartes:${league}:${today}:${st.key}`, text, { png });
+    const envoi = await tweetUnique(`cartes:${league}:${today}:${st.key}`, text, { png,
+      apres: (id) => sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot, picks) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, [league, today, st.key, id, text, st.slot, JSON.stringify(picksOf(st))]) });
     if (!envoi) { out[st.key] = DEJA; continue; }
     // réponse avec lien retirée (16 nov. 2026) : trop peu d'impressions
-    await sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot, picks) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, [league, today, st.key, envoi.id, text, st.slot, JSON.stringify(picksOf(st))]);
     if (cfg?.test_once) await sql.query(`UPDATE x_config SET test_once = false WHERE league = $1`, [league]);
     out[st.key] = { tweet: envoi.id };
     break;
@@ -423,10 +416,8 @@ async function xRecap(league, dry) {
   const text = recapTweet(league, items);
   let png = null; try { png = await renderRecap(league, items, dayFR(row.day)); } catch (e) { console.error('bilan image', e); }
   if (dry) return { dry: true, day: row.day, text, bytes: png?.length };
-  const envoi = await tweetUnique(`series:${league}:${row.day}`, text, { png });
-  if (!envoi) return DEJA;
-  await sql.query(`INSERT INTO x_recaps (league, day, tweet_id, text) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [league, row.day, envoi.id, text]);
-  return { tweet: envoi.id, text };
+  const envoi = await tweetUnique(`series:${league}:${row.day}`, text, { png, apres: (id) => sql.query(`INSERT INTO x_recaps (league, day, tweet_id, text) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [league, row.day, id, text]) });
+  return envoi ? { tweet: envoi.id, text } : DEJA;
 }
 async function xNews(dry) {
   await sql.query(`CREATE TABLE IF NOT EXISTS x_news (key text PRIMARY KEY, tweet_id text, ts timestamptz DEFAULT now())`);
@@ -441,10 +432,8 @@ async function xNews(dry) {
   if (h < (item.minUtc ?? 9) || h > 20) return 'hors créneau';
   if (last < 4 * 36e5) return 'trop tôt (espacement 4 h)';
   if (today >= 2) return 'quota du jour atteint (2)';
-  const envoi = await tweetUnique(`nouveaute:${item.key}`, text, { png });
-  if (!envoi) return DEJA;
-  await sql.query(`INSERT INTO x_news (key, tweet_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [item.key, envoi.id]);
-  return { tweet: envoi.id, key: item.key };
+  const envoi = await tweetUnique(`nouveaute:${item.key}`, text, { png, apres: (id) => sql.query(`INSERT INTO x_news (key, tweet_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [item.key, id]) });
+  return envoi ? { tweet: envoi.id, key: item.key } : DEJA;
 }
 // Tweet quotidien du Défi du soir (une fois par jour, avant les matchs) : donne envie de s'inscrire
 const DEFI_TWEETS = [
@@ -469,10 +458,8 @@ async function xDefi(dry) {
   if (dry) return { dry: true, text, bytes: png.length };
   const h = new Date().getUTCHours();
   if (h < 15 || h > 20) return 'hors créneau (15h-20h UTC)';
-  const envoi = await tweetUnique(`defi:${today}`, text, { png });
-  if (!envoi) return DEJA;
-  await sql.query(`INSERT INTO x_defi (day, tweet_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [today, envoi.id]);
-  return { tweet: envoi.id };
+  const envoi = await tweetUnique(`defi:${today}`, text, { png, apres: (id) => sql.query(`INSERT INTO x_defi (day, tweet_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [today, id]) });
+  return envoi ? { tweet: envoi.id } : DEJA;
 }
 // Rythme quotidien (déc. 2026), heure de Paris : Français de la nuit 9 h, réponse au sondage 10 h, top TTFL 17 h, lignes du soir 18 h, sondage 19 h,
 // et le lundi le bilan de la semaine. #TeamParieur reste sur les lignes seulement : il apporte les vues mais aucune réaction (audit du 25 déc. 2026).
@@ -516,9 +503,9 @@ async function xPost(league, dry, slot) {
   const png = await renderPng(src, 'post');
   const text = tweetText(src);
   if (dry) return { dry: true, day: src.day, bytes: png.length, text, fresh };
-  const envoi = await tweetUnique(`top5:${league}:${src.day}`, text, { png });
+  const envoi = await tweetUnique(`top5:${league}:${src.day}`, text, { png,
+    apres: (id) => sql.query(`INSERT INTO x_posts (league, day, tweet_id, text, slot, picks) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, [league, src.day, id, text, slot || null, JSON.stringify(src.top.map((r) => ({ name: r.name, cat: r.cat, pid: r.pid, stat: r.stat, thr: r.thr, gid: r.gid })))]) });
   if (!envoi) return { skipped: DEJA };
-  await sql.query(`INSERT INTO x_posts (league, day, tweet_id, text, slot, picks) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, [league, src.day, envoi.id, text, slot || null, JSON.stringify(src.top.map((r) => ({ name: r.name, cat: r.cat, pid: r.pid, stat: r.stat, thr: r.thr, gid: r.gid })))]);
   if (cfg?.test_once) await sql.query(`UPDATE x_config SET test_once = false WHERE league = $1`, [league]);
   return { tweet: envoi.id, bytes: png.length, text };
 }

@@ -163,6 +163,7 @@ dialog.recherche::backdrop { background: rgb(5 7 12 / .72); }
 .prix { font-size: 14px; line-height: 1.35; color: var(--mute); }
 .prix b { color: var(--ink); font-weight: 700; }
 .carte > .prix { margin-top: -8px; }
+.demande { display: block; margin-top: 2px; }
 .forme b { color: var(--ink); font-weight: 600; }
 .forme .couleur { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 2px; background: var(--c); }
 .motif { margin-top: -8px; font-size: 14px; line-height: 1.45; color: var(--mute); }

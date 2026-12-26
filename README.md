@@ -35,6 +35,7 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - La cote porte sur la ligne exacte : même joueur, même stat, même demi-point, même côté. Sinon, pas de cote, et la ligne n'entre pas dans la simulation. Une cote enregistrée n'est jamais modifiée.
 - `lib/cotes-historique.js` : cotes des lignes publiées avant le 25 déc. 2026, retrouvées après coup dans l'historique d'OddsPapi, avec la même règle (`odds_src = 'historique'`). Fichier généré par `etude/cotes.mjs`.
 - Simulation (`/fiabilite`) : une unité fictive par ligne, à partir de 30 lignes avec une cote. Jamais d'euros, de lien vers un opérateur ni de promesse.
+- Sous la cote d'une ligne : ce qu'elle demande pour finir à l'équilibre (1 ÷ cote) et la dernière estimation connue (`demande`, `lib/cotes.js`). L'aide « Comment lire une ligne » (`lib/lire-ligne.js`) prend une ligne du soir en exemple.
 - Tests : `node --test`.
 
 ## Ce qui tourne tout seul

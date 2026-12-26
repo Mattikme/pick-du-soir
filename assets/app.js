@@ -69,6 +69,31 @@
     });
   });
 
+  // ---------- Courbes ----------
+  // <div class="courbe" data-points="[[x %, y %, valeur, légende], …]"> : repère et bulle sur le point le plus proche, à la souris, au doigt ou avec les flèches du clavier
+  $$('.courbe[data-points]').forEach((c) => {
+    const points = JSON.parse(c.dataset.points), pose = (dans, balise, classe = '') => { const e = document.createElement(balise); e.className = classe; dans.append(e); return e; };
+    const vu = pose(c, 'span', 'vu'); vu.hidden = true; vu.setAttribute('aria-hidden', 'true'); // lecteurs d'écran : résumé dans aria-label, valeurs par semaine dans le tableau
+    pose(vu, 'i', 'trait'); pose(vu, 'i', 'bout');
+    const bulle = pose(vu, 'span', 'bulle'), valeur = pose(bulle, 'b'), legende = pose(bulle, 'small');
+    let i = points.length - 1;
+    const montre = () => {
+      const p = points[i]; vu.hidden = false; vu.style.setProperty('--x', p[0] + '%'); vu.style.setProperty('--y', p[1] + '%'); [valeur.textContent, legende.textContent] = [p[2], p[3]];
+      const m = bulle.offsetWidth / 2; bulle.style.left = `clamp(${m}px, ${p[0]}%, calc(100% - ${m}px))`; // jamais hors de la courbe, même après une rotation de l'écran
+    };
+    const cache = () => { vu.hidden = true; };
+    const vise = (e) => { const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 100; i = points.reduce((a, q, k) => (Math.abs(q[0] - x) < Math.abs(points[a][0] - x) ? k : a), 0); montre(); };
+    c.addEventListener('pointermove', vise); c.addEventListener('pointerdown', vise);
+    c.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') cache(); }); // au doigt, la bulle reste jusqu'au toucher suivant ailleurs…
+    c.addEventListener('pointercancel', cache); // … sauf si le geste fait défiler la page
+    document.addEventListener('pointerdown', (e) => { if (!c.contains(e.target)) cache(); });
+    c.tabIndex = 0; c.addEventListener('blur', cache); c.addEventListener('focus', () => { if (c.matches(':focus-visible')) montre(); });
+    c.addEventListener('keydown', (e) => {
+      const n = points.length - 1, k = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: n }[e.key];
+      if (k != null) { e.preventDefault(); i = Math.min(n, Math.max(0, k)); montre(); } else if (e.key === 'Escape') cache();
+    });
+  });
+
   // ---------- Mesure d'audience ----------
   // Une page vue par visite réelle : ni robots, ni personnes qui ont refusé (page Confidentialité). Aucun cookie.
   let refus = false;

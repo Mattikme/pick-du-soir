@@ -40,7 +40,7 @@ console.log('publié', version, code.length, 'octets');
 
 // Copie des sources dans Neon (tar.gz en base64), à chaque publication
 await sql.query(`CREATE TABLE IF NOT EXISTS code_src (id text PRIMARY KEY, version text NOT NULL, data text NOT NULL, updated_at timestamptz DEFAULT now())`);
-const tgz = execFileSync('tar', ['czf', '-', 'lib', 'functions', 'assets', 'etude', 'migrations', '.github', 'package.json', 'package-lock.json', 'build.mjs', 'publish.mjs', 'README.md', 'vercel.json'], { cwd: racine, maxBuffer: 1 << 28 }).toString('base64');
+const tgz = execFileSync('tar', ['czf', '-', '--exclude=etude/data', 'lib', 'functions', 'assets', 'etude', 'migrations', '.github', 'package.json', 'package-lock.json', 'build.mjs', 'publish.mjs', 'README.md', 'vercel.json'], { cwd: racine, maxBuffer: 1 << 28 }).toString('base64');
 await sql.query(`INSERT INTO code_src (id, version, data) VALUES ('main', $1, $2) ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version, data = EXCLUDED.data, updated_at = now()`, [version, tgz]);
 console.log('sources sauvegardées', tgz.length, 'octets');
 process.exit(0);

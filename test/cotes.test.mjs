@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 process.env.DATABASE_URL ||= 'postgres://u:p@ep.test.local/db'; // lib/jobs.js crée son client à l'import ; la base et le réseau sont imités plus bas
-const { coteRetenue, agree, simuler, semaines, simulationBloc, simulationHtml, importCotes, cotesSoir, cotesPubliees, cotesOn, N_MIN, DEPUIS } = await import('../lib/cotes.js');
+const { coteRetenue, agree, simuler, semaines, simulationBloc, simulationHtml, importCotes, cotesSoir, cotesPubliees, cotesOn, demande, equilibre, N_MIN, DEPUIS } = await import('../lib/cotes.js');
 const { default: HISTORIQUE } = await import('../lib/cotes-historique.js');
 
 const soir = { publiee: '2026-12-25 17:00:08+00', debut: '2026-12-26 01:00:00+00' };
@@ -114,8 +114,9 @@ const enregistree = (o = {}) => ({ day: '2027-01-10', pid: 7, name: 'Jamal Murra
 test('affichage : la cote n\'apparaît que sur la ligne publiée, à l\'identique', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-02-01T18:00:00Z') }); // une autre date vide la mémoire de 4 minutes
   decor({ enBase: [enregistree()] });
-  const c = await cotesSoir(), l = { game_id: 'g1', player_id: 7, stat: 'tpm', line: 2.5, side: 'plus' };
-  assert.equal(c(l), '<span class="prix">Meilleure cote relevée à 18h02 : <b>1,80</b> (Betclic)</span>');
+  const c = await cotesSoir(), l = { game_id: 'g1', player_id: 7, stat: 'tpm', line: 2.5, side: 'plus', p: 0.64 };
+  assert.equal(c(l), '<span class="prix">Meilleure cote relevée à 18h02 : <b>1,80</b> (Betclic)<span class="demande">Cette cote demande <b>56 %</b> de réussite pour finir à l\'équilibre. Estimation : <b>64 %</b>.</span></span>');
+  assert.equal(c.valeur(l), 1.8); assert.equal(c.valeur({ ...l, line: 3.5 }), null);
   for (const autre of [{ line: 3.5 }, { side: 'moins' }, { stat: 'pts' }, { game_id: 'g2' }, { player_id: 8 }]) assert.equal(c({ ...l, ...autre }), '');
   const r = await cotesPubliees();
   assert.deepEqual(r('2027-01-10', 'Jamal Murray'), { texte: '1,80', book: 'Betclic', src: 'direct' }); assert.equal(r('2027-01-11', 'Jamal Murray'), null); assert.equal(r('2027-01-10', 'Autre Joueur'), null);
@@ -216,4 +217,23 @@ test('historique : noms des joueurs', () => {
   assert.equal(id('Alex Sarr', sarr, sarr), 1); assert.equal(id('S. Curry', curry, curry), null, 'deux candidats : personne');
   assert.equal(id('Stephen Curry', curry, curry), 2); assert.equal(id('Inconnu Total', curry, curry), null);
   const jalen = [j(4, 'Williams, Jalen')]; assert.equal(id('Jaylin Williams', jalen, jalen), null, 'un coéquipier au même nom n\'est pas lui');
+});
+
+test('ce que la cote demande : 1 divisé par la cote, face à la dernière estimation connue', () => {
+  assert.deepEqual([1.53, 1.42, 2, 1.01].map(equilibre), [65, 70, 50, 99]);
+  const lu = (r) => demande(1.53, r).replace(/<[^>]+>/g, ''), seul = 'Cette cote demande 65 % de réussite pour finir à l\'équilibre.', soir = '2026-12-26T21:30:00Z';
+  assert.equal(lu({ p: 0.7 }), `${seul} Estimation : 70 %.`);
+  assert.equal(lu({ p: 0.7, maj_at: soir, maj_p: 0.62 }), `${seul} Estimation : 62 %.`, 'estimation de 22 h 30');
+  assert.equal(lu({ p: 0.7, maj_at: soir, maj_p: 0.69 }), `${seul} Estimation : 70 %.`, 'écart de moins de 3 points : la carte garde 70 %');
+  assert.equal(lu({ p: 0.7, maj_at: soir, maj_p: null }), seul);
+  assert.equal(lu({ p: 0.7, inj: 'Out' }), seul);
+});
+
+test('lire une ligne : l\'exemple du soir, avec ou sans cote', async () => {
+  const { lireLigne } = await import('../lib/lire-ligne.js');
+  const r = { name: 'Ausar Thompson', side: 'moins', line: 8.5, stat: 'reb', p: 0.7, proj: 7 }, a = lireLigne(r, 1.53);
+  assert.deepEqual(a.map(([t]) => t), ['Moins de 8,5 rebonds', '70 % estimé', 'Projection 7', 'Cote 1,53', 'La cote demande 65 %', 'Estimation et cote']);
+  assert.match(a[0][1], /finit à 8 rebonds ou moins/); assert.match(a[1][1], /environ 30 seraient manquées/); assert.match(a[3][1], /ajoute 0,53 unité fictive,/);
+  assert.match(lireLigne({ ...r, side: 'plus', line: 4.5, stat: 'ast' }, null)[0][1], /finit à 5 passes ou plus/);
+  assert.equal(lireLigne(r, null).length, 3);
 });

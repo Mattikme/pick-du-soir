@@ -13,6 +13,7 @@ import { algoRows, algoTables, settled, lineText } from '../lib/algo.js';
 import { fr1, statName, won } from '../lib/lignes.js';
 import { importCotes } from '../lib/cotes.js';
 import { saveLines } from '../lib/lignes-figees.js';
+import { majLignes } from '../lib/maj.js';
 import { nhlSchedule, nhlPending, nhlRosters, nhlInjuries, nhlTrends, nhlBootstrap, nhlBackfill } from '../lib/nhl.js';
 import { syncSchedule, ingestPending, backfill, syncInjuries, absencesFraiches, buildTrends, bootstrap, log, sql } from '../lib/jobs.js';
 import { carte } from '../lib/cartes.js';
@@ -550,7 +551,7 @@ async function runJob(job, q) {
     const [j] = await sql.query(`SELECT slug FROM players ORDER BY last_game_date DESC NULLS LAST LIMIT 1`), [h] = await sql.query(`SELECT slug FROM nhl_players WHERE on_roster ORDER BY last_game_date DESC NULLS LAST LIMIT 1`);
     Object.assign(out, await controle(['/', '/algo', '/fiabilite', '/matchs-nba-ce-soir', '/joueurs', '/nhl/joueurs', '/classement', '/nhl/classement', '/nhl', '/equipe/celtics', '/nhl/equipe/kraken', ...(j ? [`/joueur/${j.slug}`] : []), ...(h ? [`/nhl/joueur/${h.slug}`] : [])]));
   }
-  else if (job === 'xtick') { out.absences = await absencesFraiches(); out.x = await xTick(); } // toutes les 30 min en journée : absences à jour pour le site et les lignes de 18 h
+  else if (job === 'xtick') { out.absences = await absencesFraiches(); out.x = await xTick(); out.maj = await majLignes(usDate(), absences).catch((e) => ({ error: String(e).slice(0, 300) })); } // toutes les 30 min en journée : absences à jour pour le site et les lignes de 18 h
   else if (/^xcards-(nba|nhl)$/.test(job)) out.cards = await xCards(job.slice(7), q.get('post') !== '1', q.get('set') || undefined);
   else if (job === 'xplan') { await xTables(); for (const lg of ['nba', 'nhl']) { const src = lg === 'nba' ? await nbaVisual() : await nhlVisualSource(); out[lg] = { day: src.day, first: src.top.map((r) => r.start).sort()[0], ...(await chooseSlot(lg, src)) }; } }
   else if (/^xrecap-(nba|nhl)$/.test(job)) { await xTables(); out.recap = await xRecap(job.slice(7), q.get('post') !== '1'); }

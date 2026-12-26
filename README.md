@@ -57,6 +57,7 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - Test en cours : `#TTFL` un jour sur deux, noté dans `x_cards.variant`. `#TeamParieur` reste sur les lignes du soir seulement.
 - Ne partent plus tout seuls : cartes de séries (`xcards-nba`), bilan quotidien des lignes (`xalgorecap`).
 - `daily` (9 h UTC) et `evening` (21 h UTC) : calendrier, feuilles de match, blessures, séries, lignes gardées par match. Une étape en panne n'arrête pas les autres ; la tâche finit en erreur et Neon la relance. `daily` efface aussi les données arrivées à leur durée de conservation (`/confidentialite`).
+- Vérification de 22 h 30 (`lib/maj.js`) : au premier `xtick` à partir de 22 h 25, heure de Paris, les lignes publiées dont le match n'a pas commencé sont recalculées avec les blessures et compositions du moment. Le résultat va dans `algo_maj` et s'affiche sous la ligne si l'estimation bouge d'au moins 3 points. `algo_picks` et le bilan ne changent jamais.
 - Le Défi du soir est arrêté depuis le 14 nov. 2026 : `/defi`, `/collection` et `/album` renvoient vers `/algo`.
 
 ## Publicité et pages légales

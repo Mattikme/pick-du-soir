@@ -582,12 +582,13 @@ a.rang-l:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .absents li { padding: 10px 0; border-bottom: 1px solid var(--edge); font-weight: 600; }
 .absents li a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .absents small { display: block; color: var(--mute); font-size: 14px; font-weight: 400; line-height: 1.4; margin-top: 2px; }
-.affiche { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 12px; text-align: center; max-width: 760px; margin: 18px auto 0; }
+/* Tailles liées à la largeur de l'écran : « Timberwolves » et un score à trois chiffres tiennent côte à côte dès 320 px */
+.affiche { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: min(12px, 2.5vw); text-align: center; max-width: 760px; margin: 18px auto 0; }
 .affiche > a { display: grid; justify-items: center; gap: 6px; }
 .affiche .tri { min-width: 66px; font: 800 23px/46px var(--disp); border-radius: 8px; }
-.affiche b { font: 800 min(27px, 6vw)/1 var(--disp); }
+.affiche b { font: 800 min(27px, 5.5vw)/1 var(--disp); }
 .affiche small { color: var(--mute); font-size: 13px; line-height: 1.35; }
-.affiche .centre { padding-top: 4px; font: 800 38px/1 var(--disp); white-space: nowrap; } .affiche .centre small { display: block; font-family: var(--body); font-weight: 400; margin-top: 6px; white-space: normal; }
+.affiche .centre { padding-top: 4px; font: 800 min(38px, 9.2vw)/1 var(--disp); white-space: nowrap; } .affiche .centre small { display: block; font-family: var(--body); font-weight: 400; margin-top: 6px; white-space: normal; }
 .affiche .perd { color: var(--mute); }
 @media (min-width: 1000px) { .affiche .tri { min-width: 88px; font-size: 30px; line-height: 58px; } .affiche b { font-size: 36px; } .affiche .centre { font-size: 60px; } .affiche small { font-size: 14px; } }
 

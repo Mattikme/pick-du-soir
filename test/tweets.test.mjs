@@ -74,7 +74,8 @@ test('sondage : quatre tranches qui se suivent, 25 caractères au plus', () => {
     for (let v = 0; v <= 70; v++) assert.ok(options.includes(rangeText(ranges, v)), `${v} points hors des tranches ${ranges}`);
   }
   assert.deepEqual(pollRanges(31.6), [25, 30, 35]);
-  assert.match(pollTweet({ name: 'Victor Wembanyama', opp: 'les Knicks', avg: 31, vals: Array(17).fill(28) }).text, /Il n'est plus passé sous les 25 points depuis 17 matchs\./);
+  assert.match(pollTweet({ name: 'Victor Wembanyama', opp: 'les Knicks', avg: 31, vals: [...Array(17).fill(28), 21] }).text, /Il n'est plus passé sous les 25 points depuis 17 matchs\./);
+  assert.match(pollTweet({ name: 'Victor Wembanyama', opp: 'les Knicks', avg: 31, vals: Array(60).fill(28) }).text, /Il tourne à 31 points/, 'début de la série inconnu : on ne donne pas de longueur');
 });
 
 test('réponse au sondage : pourcentage seulement s\'il y a assez de votes', () => {
@@ -84,6 +85,7 @@ test('réponse au sondage : pourcentage seulement s\'il y a assez de votes', () 
   assert.match(pollAnswerTweet({ name: 'Victor Wembanyama', val: 12, ranges, votes: votes([0, 3, 10, 5]) }), /« Moins de 25 »\. Personne ne l'avait dit\.$/);
   assert.match(pollAnswerTweet({ name: 'Anthony Edwards', val: 1, ranges, votes: null, when: 'cette nuit' }), /^Réponse : 1 point pour Anthony Edwards cette nuit\./);
   assert.equal(pollAnswerTweet({ name: 'Anthony Edwards', val: null, ranges, votes: null, when: 'cette nuit' }), "Sondage annulé : Anthony Edwards n'a finalement pas joué cette nuit.");
+  assert.equal(pollAnswerTweet({ name: 'Victor Wembanyama', val: null, ranges, votes: null, reporte: true }), 'Sondage annulé : le match de Victor Wembanyama 🇫🇷 est reporté.');
 });
 
 // ---------- les Français de la nuit ----------
@@ -102,6 +104,8 @@ test('Français de la nuit : la phrase raconte ce qui sort de l\'ordinaire', () 
   assert.match(frTweet([fr('Victor Wembanyama', { pts: 22 }, { prev: serie })]), /^Victor Wembanyama n'avait plus fini sous les 25 points depuis 17 matchs\. Cette nuit : 22\. 🇫🇷/);
   assert.match(frTweet([fr('Victor Wembanyama', { pts: 27, reb: 11 }, { prev: serie.concat(game(28), game(28)) })]), /^20 matchs de suite à 25 points ou plus pour Victor Wembanyama\./);
   assert.match(frTweet([fr('Rudy Gobert', { pts: 21 }, { prev: Array.from({ length: 12 }, () => game(12)) })]), /Son record de points de la saison\./);
+  assert.match(frTweet([fr('Alex Sarr', { pts: 14, reb: 12, blk: 10 })]), /^Triple-double d'Alex Sarr cette nuit : 14 points, 12 rebonds et 10 contres\./);
+  assert.match(frTweet([fr('Victor Wembanyama', { pts: 24, reb: 12, ast: 10, blk: 10 })]), /^Quadruple-double de Victor Wembanyama cette nuit : /);
   assert.match(frTweet([fr('Alex Sarr', { pts: 9, reb: 6, blk: 7 }, { win: false, opp: 'Heat' })]), /^7 contres pour Alex Sarr cette nuit, avec 9 points et 6 rebonds\. 🇫🇷\nDéfaite contre le Heat, 94-90\./);
 });
 
@@ -126,7 +130,7 @@ test('top TTFL : longueur, joueurs incertains, #TTFL au choix', () => {
     const t = ttflTweet(top, { tag, ask }); check(t);
     assert.equal(t.includes('#TTFL'), tag); assert.equal(t.includes('Il te reste qui ?'), ask);
     assert.match(t, /3\. Karl-Anthony Towns : 46 \(incertain\)/);
-    if (!ask) assert.match(t, /En forme : .+, 62 sur ses 3 derniers matchs\./);
+    if (!ask) assert.match(t, /En forme : .+, 62 de moyenne sur ses 3 derniers matchs\./);
   }
 });
 

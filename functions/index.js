@@ -1,20 +1,19 @@
 // Point d'entrée de la fonction Neon : tâches planifiées, publications sur X et outils protégés. Le site public est dans lib/web.js.
 import { NEWS_LIST, visualPage, nbaVisual } from '../lib/site.js';
-import { dayFR, hourFR, tc } from '../lib/format.js';
+import { dayFR, shortDay, hourFR, couleur, texteLigne } from '../lib/format.js';
 import { renderNews, renderPng, tweetText, recapText, xUpload, xTweet, xMe, xMetrics, xPollVotes } from '../lib/xpost.js';
 import { usDate } from '../lib/ttfl.js';
 import { STATS } from '../lib/trends.js';
 import { nhlVisual, nhlVisualSource } from '../lib/nhl-site.js';
-import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, renderBilanPds, recapTweet, pollTweet, pollAnswerTweet, isStar, algoTweet, weekTweet, renderWeek } from '../lib/xcards.js';
+import { planSets, renderCards, cardsTweet, picksOf, loadHist, renderRecap, recapTweet, pollTweet, pollAnswerTweet, isStar, algoTweet, weekTweet, semaineTxt, renderWeek } from '../lib/xcards.js';
 import { frenchNight, frWorth, frOrder, frTweet, renderFr, ttflTop, ttflTweet, renderTtfl, club, nightOf } from '../lib/xfans.js';
 import { syncLineups } from '../lib/lineups.js';
 import { algoRows, algoTables, settled, lineText } from '../lib/algo.js';
 import { fr1, statName, won } from '../lib/lignes.js';
 import { saveLines } from '../lib/lignes-figees.js';
-import { NHL_TEAMS } from '../lib/nhl.js';
 import { nhlSchedule, nhlPending, nhlRosters, nhlInjuries, nhlTrends, nhlBootstrap, nhlBackfill } from '../lib/nhl.js';
 import { syncSchedule, ingestPending, backfill, syncInjuries, buildTrends, bootstrap, log, sql } from '../lib/jobs.js';
-import { carte } from '../lib/cartes.js';
+import { carte, pourImage } from '../lib/cartes.js';
 import { isAdmin } from '../lib/acces.js';
 import { web, controle, enTetes } from '../lib/web.js';
 
@@ -207,10 +206,10 @@ async function xPollAnswer(dry) {
 const ALGO_SLOT = { nba: '18:00', nhl: '20:00' }; // heure de Paris
 const shortName = (n) => String(n).trim().split(/\s+/).slice(1).join(' ') || n;
 const algoCardsOf = (rows, league) => rows.map((r) => {
-  const nhl = league === 'nhl', [c1, c2] = nhl ? (NHL_TEAMS[r.team] || []).slice(2, 4) : tc(r.team);
-  return { name: r.name, c1, c2, league, photo: nhl ? `https://assets.nhle.com/mugs/nhl/latest/${r.player_id}.png` : `https://cdn.nba.com/headshots/nba/latest/1040x760/${r.player_id}.png`,
-    photo2: nhl ? `https://assets.nhle.com/mugs/nhl/20252026/${r.team}/${r.player_id}.png` : null, team: r.team, opp: r.opp, home: r.home, hour: hourFR(r.start_utc), start: r.start_utc,
-    stat: r.stat, thr: r.line, side: r.side, line: lineText(r), short: lineText(r), l10: r.l10, n10: r.n10, l5: r.l5, n5: r.n5, l20: r.l20, n20: r.n20, streak: 0, avg: r.avg10, proj: r.proj, prob: r.p, pid: r.player_id, gid: String(r.game_id), hist: r.vals };
+  const nhl = league === 'nhl';
+  return pourImage({ name: r.name, league, team: r.team, opp: r.opp, home: r.home, hour: hourFR(r.start_utc), start: r.start_utc,
+    photo: nhl ? `https://assets.nhle.com/mugs/nhl/latest/${r.player_id}.png` : `https://cdn.nba.com/headshots/nba/latest/1040x760/${r.player_id}.png`, photo2: nhl ? `https://assets.nhle.com/mugs/nhl/20252026/${r.team}/${r.player_id}.png` : null,
+    stat: r.stat, thr: r.line, side: r.side, line: texteLigne(r), l10: r.l10, n10: r.n10, avg: r.avg10, proj: r.proj, prob: r.p, pid: r.player_id, gid: String(r.game_id), hist: r.vals });
 });
 async function xAlgo(league, dry) {
   await xTables(); await algoTables();
@@ -225,8 +224,9 @@ async function xAlgo(league, dry) {
   if (!dry && league === 'nba') await absences();
   const rows = await algoRows(today, { league, limit: 4, future: true });
   if (rows.length < 3) return `pas assez de lignes (${rows.length})`;
-  const st = { league, key: 'algo', title: 'Plus ou moins ?', tag: league === 'nhl' ? 'TIRS CADRÉS' : `${rows.length} LIGNES DU SOIR`, footer: 'TOUTES LES LIGNES · PICKDUSOIR.FR', slot, cards: algoCardsOf(rows, league), dateTxt: dayFR(today) };
-  const text = algoTweet(st, await settled().catch(() => []), today);
+  const suivi = (await settled().catch(() => [])).filter((r) => r.league === league && r.side); // toutes les lignes déjà jugées, de la plus récente à la plus ancienne
+  const st = { league, key: 'algo', title: 'Plus ou moins ?', slot, cards: algoCardsOf(rows, league), dateTxt: dayFR(today), bilan: suivi.length ? { ok: suivi.filter((r) => r.ok).length, n: suivi.length, depuis: shortDay(suivi[suivi.length - 1].day) } : null };
+  const text = algoTweet(st, suivi, today);
   const png = await renderCards(st);
   if (dry) return { dry: true, bytes: png.length, text, lignes: st.cards.map((c) => `${c.name} : ${c.line} (${Math.round(c.prob * 100)} %, projection ${c.proj})`) };
   // les lignes sont enregistrées avant l'envoi : une ligne publiée est toujours comptée dans les résultats, même si la base ou X flanche ensuite
@@ -283,7 +283,7 @@ async function xFrench(dry, dayOpt) {
   const rows = await frenchNight(sql, day);
   if (!frWorth(rows)) return `rien à raconter (${rows.length} Français)`;
   const order = frOrder(rows), text = frTweet(rows, { ask: Math.floor(Date.parse(day) / 864e5) % 2 === 1 }); // la question tombe les matins où les lignes du soir n'en posent pas
-  const png = await renderFr(order, dayFR(day), tc);
+  const png = await renderFr(order, `nuit ${semaineTxt(day, addDays(day, 1))}`, (t) => couleur('nba', t));
   if (dry) return { dry: true, day, text, bytes: png.length };
   const envoi = await tweetUnique(`francais:${day}`, text, { png, apres: (id) => sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot) VALUES ('nba', $1, 'fr', $2, $3, '09:00') ON CONFLICT DO NOTHING`, [day, id, text]) });
   return envoi ? { tweet: envoi.id } : DEJA;
@@ -303,7 +303,7 @@ async function xTtfl(dry, dayOpt) {
   const top = await ttflTop(sql, day, { limit: 10, after: dayOpt ? null : new Date().toISOString() });
   if (top.length < 5) return `pas assez de joueurs (${top.length})`;
   const n = Math.floor(Date.parse(day) / 864e5), tag = n % 2 === 0, ask = Math.floor(n / 2) % 2 === 0; // #TTFL un jour sur deux, question deux jours sur quatre : les deux effets se mesurent séparément
-  const text = ttflTweet(top, { tag, ask }), png = await renderTtfl(top, dayFR(day), tc);
+  const text = ttflTweet(top, { tag, ask }), png = await renderTtfl(top, dayFR(day), (t) => couleur('nba', t));
   if (dry) return { dry: true, day, text, bytes: png.length };
   const envoi = await tweetUnique(`ttfl:${day}`, text, { png, apres: (id) => sql.query(`INSERT INTO x_cards (league, day, key, tweet_id, text, slot, variant) VALUES ('nba', $1, 'ttfl', $2, $3, '17:00', $4) ON CONFLICT DO NOTHING`, [day, id, text, `${tag ? '#TTFL' : 'sans #TTFL'}, ${ask ? 'question' : 'joueur en forme'}`]) });
   return envoi ? { tweet: envoi.id } : DEJA;
@@ -336,7 +336,7 @@ async function xAlgoRecap(league, dry) {
   for (const v of variants) { text = v(); if (xLen(text) <= 280) break; }
   if (xLen(text) > 280) text = `${head}\n\n${tags}`; // dernier recours : le détail est dans l'image
   const items = mine.map((k) => ({ name: k.name, ok: k.ok, val: k.val, short: statName(k.stat, k.val), goal: label(k) }));
-  let png = null; try { png = row.old ? null : await renderBilanPds(league, mine.map((k) => ({ name: shortName(k.name), ok: k.ok, val: k.val, goal: label(k) })), tot, dayFR(row.day)).catch((e) => (console.error('bilan pds', e), null)); png = png || await renderRecap(league, items, dayFR(row.day), null, null, ['LIGNES', 'RÉUSSIES', 'LES LIGNES DU SOIR'], row.old ? null : { ok: tok, n: tot.length }); } catch (e) { console.error('bilan lignes', e); }
+  let png = null; try { png = await renderRecap(league, items, dayFR(row.day), ['lignes', ok > 1 ? 'justes' : 'juste'], row.old ? null : { ok: tok, n: tot.length }); } catch (e) { console.error('bilan lignes', e); }
   if (dry) return { dry: true, day: row.day, text, longueur: text.length, bytes: png?.length };
   const envoi = await tweetUnique(`bilan:${league}:${row.day}`, text, { png, apres: (id) => sql.query(`INSERT INTO algo_recaps (day, league, tweet_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [row.day, league, id]) });
   return envoi ? { tweet: envoi.id } : DEJA;
@@ -360,7 +360,7 @@ async function xAlgoWeek(dry, force) {
   const byDay = new Map(); for (const r of [...rows].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.league < b.league ? -1 : a.league > b.league ? 1 : a.rank - b.rank))) { if (!byDay.has(r.day)) byDay.set(r.day, []); byDay.get(r.day).push(r.ok); }
   const days = [...byDay].map(([d, marks]) => ({ label: new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric' }).format(new Date(d + 'T12:00:00Z')), marks }));
   const text = weekTweet(rows, week, total, from, to, all[all.length - 1].day);
-  let png = null; try { png = await renderWeek(days, week, total, `${dayFR(from).split(' ').slice(1).join(' ')} – ${dayFR(to).split(' ').slice(1).join(' ')}`); } catch (e) { console.error('bilan semaine', e); }
+  let png = null; try { png = await renderWeek(days, week, total, semaineTxt(from, to)); } catch (e) { console.error('bilan semaine', e); }
   if (dry) return { dry: true, semaine: `${from} → ${to}`, text, longueur: text.length, bytes: png?.length, jours: days.map((d) => `${d.label} ${d.marks.filter(Boolean).length}/${d.marks.length}`) };
   const envoi = await tweetUnique(`semaine:${from}`, text, { png, apres: (id) => sql.query(`INSERT INTO algo_weeks (week, tweet_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [from, id]) });
   return envoi ? { tweet: envoi.id } : DEJA;
@@ -379,7 +379,7 @@ async function xCards(league, dry, only) {
   const out = {};
   for (const st of sets) {
     if (!dry && Date.now() < slotMs(today, st.slot)) { out[st.key] = `prévu à ${st.slot}`; continue; }
-    st.dateTxt = dayFR(today);
+    st.dateTxt = dayFR(today); st.cards = st.cards.map(pourImage);
     const text = cardsTweet(st);
     if (dry) { try { await loadHist(sql, league, st.cards, STATS); } catch {} const png = await renderCards(st); out[st.key] = { dry: true, bytes: png.length, text, joueurs: st.cards.map((c) => c.name) }; continue; }
     // une seule publication par passage du cron (évite les rafales)

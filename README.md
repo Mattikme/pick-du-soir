@@ -12,7 +12,7 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 
 ## Construire et mettre en ligne
 - `npm ci`, puis `npm run build` : tout le site dans `dist/index.mjs`.
-- `npm test` : textes des tweets (longueur, noms, mots interdits), sans base ni réseau.
+- `npm test` : textes des tweets (longueur, noms, mots interdits) et dessin des images, sans base ni réseau.
 - `node publish.mjs <fichier contenant l'adresse de la base>` : essaie les pages principales avec les vraies données, garde la version en ligne sous l'identifiant `prev`, puis publie dans la table `code_bundle`. Le site prend la nouvelle version en 20 secondes. `--essai` : essayer sans publier. `--retour` : remettre la version précédente.
 - Fusionner sur GitHub ne met pas en ligne tout de suite, mais le réentraînement hebdomadaire construit et publie `main` : ce qui est fusionné finit donc en ligne.
 - `functions/loader.js` est le seul code déployé dans la fonction Neon. Le modifier demande de redéployer la fonction.
@@ -26,7 +26,7 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - Test hors échantillon (janv.–nov. 2026) : 4 premières lignes du soir réussies à 66,6 % en NBA (464 lignes) et 64,3 % en NHL (516 lignes).
 
 ## Ce qui tourne tout seul
-- `xtick` (toutes les 30 min, 8 h–21 h UTC) publie les tweets NBA. Heures de Paris :
+- `xtick` (toutes les 30 min, 8 h–21 h 30 UTC) publie les tweets NBA, un seul par passage. Heures de Paris (l'été, la tâche commence à 10 h : les deux tweets du matin partent à 10 h et 10 h 30) :
 
   | Heure | Tweet | Aperçu à la main |
   |---|---|---|
@@ -38,6 +38,8 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
   | 19 h | Sondage en quatre tranches | `xpoll` |
 
   Si le premier match commence tôt (Noël, Paris, Manchester), le top TTFL part 1 h 30 avant et les lignes 1 h avant. Un tweet de nouveauté part seulement quand rien d'autre n'est publié au même moment.
+- Jamais deux fois le même tweet : chaque envoi est réservé dans la table `x_envois` (une clé par tweet et par jour). Pour en republier un à la main, effacer sa ligne.
+- Images : couleurs et formes du site, dans `C` (`lib/xpost.js`) et `cadre` (`lib/xcards.js`).
 - Aperçu sans publier : `/run?job=xfr&key=CRON_SECRET` ; `&day=AAAA-MM-JJ` pour une autre date (`xfr` et `xttfl`), `&post=1` pour publier.
 - Relevés : statistiques des tweets après 20 h, votes des sondages (`x_poll.votes`), abonnés une fois par jour (`x_account`).
 - Test en cours : `#TTFL` un jour sur deux, noté dans `x_cards.variant`. `#TeamParieur` reste sur les lignes du soir seulement.

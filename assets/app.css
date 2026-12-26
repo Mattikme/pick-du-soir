@@ -403,6 +403,7 @@ a.match:hover { background: #171E2A; }
 .simu { margin-top: 32px; align-items: start; }
 .simu > * { min-width: 0; margin: 0; }
 #simulation .chiffres small { margin-left: 0; }
+@media (max-width: 719px) { #simulation .chiffres small { display: block; } }
 .simu figcaption { margin-bottom: 14px; }
 .simu .prose > :first-child { margin-top: 0; }
 .courbe-abs { display: flex; justify-content: space-between; margin: 8px 34px 0 0; font-size: 12px; line-height: 1.2; color: var(--mute); }

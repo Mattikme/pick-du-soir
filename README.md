@@ -38,15 +38,15 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - Tests : `node --test`.
 
 ## Ce qui tourne tout seul
-- `xtick` (toutes les 30 min, 8 h–21 h 30 UTC) publie les tweets NBA, un seul par passage. Heures de Paris (l'été, la tâche commence à 10 h : les tweets du matin partent à 10 h, 10 h 30 et 11 h) :
+- `xtick` (toutes les 30 min, 8 h–21 h 30 UTC) publie les tweets NBA, un seul par passage. Heures de Paris (l'été, la tâche commence à 10 h : les tweets du matin partent à 10 h et 10 h 30) :
 
   | Heure | Tweet | Aperçu à la main |
   |---|---|---|
   | 9 h | Les Français de la nuit | `xfr` |
-  | 9 h 30 | Résultats des lignes de la veille | `xalgorecap` |
   | 10 h | Réponse au sondage de la veille | `xpollanswer` |
   | 11 h, le lundi | Bilan de la semaine | `xalgoweek` |
   | 17 h | Top TTFL du soir | `xttfl` |
+  | 17 h 30 | Résultats des lignes de la veille | `xalgorecap` |
   | 18 h | Lignes du soir | `xalgo` |
   | 19 h | Sondage en quatre tranches | `xpoll` |
 
@@ -55,7 +55,7 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - Images : couleurs et formes du site, dans `C` (`lib/xpost.js`) et `cadre` (`lib/xcards.js`). La mention « Stats : NBA.com » est exigée par les conditions de NBA.com (article 9).
 - Aperçu sans publier : `/run?job=xfr&key=CRON_SECRET` ; `&day=AAAA-MM-JJ` pour une autre date (`xfr`, `xttfl` et `xalgorecap`), `&post=1` pour publier.
 - Relevés : statistiques des tweets après 20 h, votes des sondages (`x_poll.votes`), abonnés une fois par jour (`x_account`).
-- Ton des tweets et des images : positif. On ne dit jamais qu'une ligne va manquer ou a manqué. Les résultats montrent toutes les lignes, ✅ ou ❌, avec le total complet. `npm test` vérifie les mots interdits et les hashtags.
+- Ton des tweets et des images : positif. On ne demande ni n'annonce jamais quelle ligne va rater ; « ratés compris » est permis, c'est de la transparence. Les résultats montrent toutes les lignes, ✅ ou ❌, avec le total complet. `npm test` vérifie les mots interdits et les hashtags.
 - Hashtags, deux par tweet : `#NBA` et l'équipe du joueur (`NBA_TAGS`, `lib/xcards.js`) pour les Français et les sondages, `#TTFL #NBA` pour le top TTFL, `#NBA #TeamParieur` pour les lignes, les résultats et le bilan.
 - Test en cours : question ou joueur en forme à la fin du top TTFL, noté dans `x_cards.variant`.
 - Ne partent plus tout seuls : cartes de séries (`xcards-nba`).

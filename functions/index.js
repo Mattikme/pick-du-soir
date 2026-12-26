@@ -459,7 +459,7 @@ async function xDefi(dry) {
   const envoi = await tweetUnique(`defi:${today}`, text, { png, apres: (id) => sql.query(`INSERT INTO x_defi (day, tweet_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [today, id]) });
   return envoi ? { tweet: envoi.id } : DEJA;
 }
-// Rythme quotidien (déc. 2026), heure de Paris : Français de la nuit 9 h, résultats de la veille 9 h 30, réponse au sondage 10 h, top TTFL 17 h, lignes du soir 18 h, sondage 19 h,
+// Rythme quotidien (déc. 2026), heure de Paris : Français de la nuit 9 h, réponse au sondage 10 h, top TTFL 17 h, résultats de la veille 17 h 30, lignes du soir 18 h, sondage 19 h,
 // et le lundi à 11 h le bilan de la semaine. #TeamParieur sur les lignes, les résultats et le bilan seulement.
 // Ne partent plus tout seuls, mais restent disponibles à la main : cartes de séries (/run?job=xcards-nba).
 async function xTick() {
@@ -471,7 +471,7 @@ async function xTick() {
   // Un seul tweet par passage : dès qu'un tweet part, les suivants attendent la demi-heure d'après. D'abord ceux qui doivent sortir avant les matchs.
   for (const [key, heure, f] of [
     ['ttfl', 0, () => xTtfl(false)], ['lignes_nba', 0, () => xAlgo('nba', false)], // lignes NHL arrêtées (16 nov. 2026) : tirs cadrés non proposés en France
-    ['sondage', 19, () => xPoll(false)], ['francais', 9, () => xFrench(false)], ['resultats', 9, () => xAlgoRecap(false)], ['reponse_sondage', 10, () => xPollAnswer(false)], ['bilan_semaine', 11, () => xAlgoWeek(false)],
+    ['sondage', 19, () => xPoll(false)], ['francais', 9, () => xFrench(false)], ['resultats', 17, () => xAlgoRecap(false)], ['reponse_sondage', 10, () => xPollAnswer(false)], ['bilan_semaine', 11, () => xAlgoWeek(false)],
     ['bilan_series_nba', 9, series('nba')], ['bilan_series_nhl', 9, series('nhl')], ['news', 10, () => xNews(false)],
   ]) {
     if (h < heure) continue;

@@ -10,7 +10,7 @@ const INCITE = /\b(mise[sz]?|miser|cote[s]?|gagne[rz]?|gains?|rentable|garanti|b
 const NEGATIF = /(?<!\p{L})(rat(e|er|é|ée)s?|pires?|échec|échoué|perdue?s?|tombée?s?|enlèves|convainc le moins)(?!\p{L})/iu;
 const check = (t) => {
   assert.ok(xLen(t) <= 280, `${xLen(t)} caractères : ${t}`);
-  assert.doesNotMatch(t, NEGATIF);
+  assert.doesNotMatch(t.replace(/ratés compris/gi, ''), NEGATIF); // « ratés compris » : transparence, permis
   assert.match(t, /#NBA(?!\p{L})/u, `sans hashtag : ${t}`);
   assert.ok((t.match(/#/g) || []).length <= 2, t);
   assert.doesNotMatch(t.replace('Stats, pas un conseil de pari.', ''), INCITE);

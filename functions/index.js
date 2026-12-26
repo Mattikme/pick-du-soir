@@ -12,6 +12,7 @@ import { syncLineups } from '../lib/lineups.js';
 import { algoRows, algoTables, settled, lineText } from '../lib/algo.js';
 import { statName } from '../lib/lignes.js';
 import { importCotes } from '../lib/cotes.js';
+import { noterCloture } from '../lib/cloture.js';
 import { saveLines } from '../lib/lignes-figees.js';
 import { majLignes } from '../lib/maj.js';
 import { nhlSchedule, nhlPending, nhlRosters, nhlInjuries, nhlTrends, nhlBootstrap, nhlBackfill } from '../lib/nhl.js';
@@ -559,7 +560,7 @@ async function runJob(job, q) {
   else if (job === 'xalgorecap') { out.algo = await xAlgoRecap(q.get('post') !== '1', q.get('day')); }
   else if (job === 'xpollanswer') { out.answer = await xPollAnswer(q.get('post') !== '1'); }
   else if (job === 'xdefi') { out.defi = await xDefi(q.get('post') !== '1'); }
-  else if (job === 'cotes') out.cotes = await importCotes();
+  else if (job === 'cotes') { out.cotes = await importCotes(); out.cloture = await noterCloture(); }
   else if (job === 'xnews') { out.news = await xNews(q.get('post') !== '1'); }
   else if (job === 'lineups') { const { syncLineups } = await import('../lib/lineups.js'); out.lineups = await syncLineups(sql); out.sample = await sql.query(`SELECT name, pct, starter FROM lineups WHERE pct <= 50 LIMIT 12`); }
   else if (job === 'xstats') { await xTables(); out.stats = await xStats(); out.collect = await xCollect(); }
@@ -568,6 +569,7 @@ async function runJob(job, q) {
   else throw new Error(`job inconnu : ${job}`);
   // Après les tweets : si le relevé des cotes traîne ou échoue, tout le reste est déjà fait. La cote d'une ligne arrive au passage qui suit sa publication.
   if (job === 'xtick') out.cotes = await importCotes().catch((e) => ({ error: String(e).slice(0, 300) }));
+  if (job === 'xtick') out.cloture = await noterCloture().catch((e) => ({ error: String(e).slice(0, 300) })); // dernière cote avant le match, pour mesure
   return out;
 }
 

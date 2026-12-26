@@ -36,6 +36,7 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - `lib/cotes-historique.js` : cotes des lignes publiées avant le 25 déc. 2026, retrouvées après coup dans l'historique d'OddsPapi, avec la même règle (`odds_src = 'historique'`). Fichier généré par `etude/cotes.mjs`.
 - Simulation (`/fiabilite`) : une unité fictive par ligne, à partir de 30 lignes avec une cote. Jamais d'euros, de lien vers un opérateur ni de promesse.
 - Sous la cote d'une ligne : ce qu'elle demande pour finir à l'équilibre (1 ÷ cote) et la dernière estimation connue (`demande`, `lib/cotes.js`). L'aide « Comment lire une ligne » (`lib/lire-ligne.js`) prend une ligne du soir en exemple.
+- `lib/cloture.js` : après le début de chaque match, note dans `algo_cloture` la dernière cote d'avant-match de chaque ligne publiée, lue dans le même registre. À comparer à `algo_picks.odds` : une cote qui baisse après la publication est bon signe. Mesure seulement, rien n'est affiché.
 - Tests : `node --test`.
 
 ## Ce qui tourne tout seul

@@ -39,7 +39,7 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 
   Si le premier match commence tôt (Noël, Paris, Manchester), le top TTFL part 1 h 30 avant et les lignes 1 h avant. Un tweet de nouveauté part seulement quand rien d'autre n'est publié au même moment.
 - Jamais deux fois le même tweet : chaque envoi est réservé dans la table `x_envois` (une clé par tweet et par jour). Pour en republier un à la main, effacer sa ligne.
-- Images : couleurs et formes du site, dans `C` (`lib/xpost.js`) et `cadre` (`lib/xcards.js`).
+- Images : couleurs et formes du site, dans `C` (`lib/xpost.js`) et `cadre` (`lib/xcards.js`). La mention « Stats : NBA.com » est exigée par les conditions de NBA.com (article 9).
 - Aperçu sans publier : `/run?job=xfr&key=CRON_SECRET` ; `&day=AAAA-MM-JJ` pour une autre date (`xfr` et `xttfl`), `&post=1` pour publier.
 - Relevés : statistiques des tweets après 20 h, votes des sondages (`x_poll.votes`), abonnés une fois par jour (`x_account`).
 - Test en cours : `#TTFL` un jour sur deux, noté dans `x_cards.variant`. `#TeamParieur` reste sur les lignes du soir seulement.

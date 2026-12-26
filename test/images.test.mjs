@@ -12,6 +12,7 @@ const RESERVEES = { plus: C.plus, moins: C.moins, ok: C.ok, ko: C.ko };
 // Vérifie l'image et rend les couleurs réservées qu'elle utilise
 const lire = (svg) => {
   assert.doesNotMatch(svg, /undefined|NaN|null|\[object|Infinity/);
+  assert.match(svg, /Stats : N(BA|HL)\.com/, 'source citée');
   assert.equal((svg.match(/<g[ >]/g) || []).length, (svg.match(/<\/g>/g) || []).length, 'balises refermées');
   for (const [, x] of svg.matchAll(/<text x="(-?[\d.]+)"/g)) assert.ok(x >= 0 && x <= 1080, `texte hors de l'image : ${x}`);
   return Object.keys(RESERVEES).filter((k) => svg.includes(RESERVEES[k]));
@@ -26,7 +27,7 @@ test('lignes du soir : jaune pour Plus, bleu pour Moins, jamais les couleurs des
   assert.deepEqual(lire(lignes([carte('moins'), carte('moins'), carte('moins')])), ['moins']);
   const svg = lignes([carte('plus'), carte('moins'), carte('plus', { hist: null, avg: null, proj: null }), carte('moins', { hist: [0, 0, 0, 0, 0], thr: 0.5 })], { bilan: { ok: 103, n: 148, depuis: '14 nov.' } });
   assert.deepEqual(lire(svg), ['plus', 'moins']);
-  assert.match(svg, />103\/148</); assert.match(svg, /18\+ · Stats informatives, pas un conseil de pari\./);
+  assert.match(svg, />103\/148</); assert.match(svg, /18\+ · Stats : NBA\.com, estimations maison\. Pas un conseil de pari\./);
 });
 
 test('bilans : une case cochée par réussite, barrée par raté', () => {

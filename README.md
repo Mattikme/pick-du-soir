@@ -38,11 +38,12 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - Tests : `node --test`.
 
 ## Ce qui tourne tout seul
-- `xtick` (toutes les 30 min, 8 h–21 h 30 UTC) publie les tweets NBA, un seul par passage. Heures de Paris (l'été, la tâche commence à 10 h : les deux tweets du matin partent à 10 h et 10 h 30) :
+- `xtick` (toutes les 30 min, 8 h–21 h 30 UTC) publie les tweets NBA, un seul par passage. Heures de Paris (l'été, la tâche commence à 10 h : les tweets du matin partent à 10 h, 10 h 30 et 11 h) :
 
   | Heure | Tweet | Aperçu à la main |
   |---|---|---|
   | 9 h | Les Français de la nuit | `xfr` |
+  | 9 h 30 | Résultats des lignes de la veille | `xalgorecap` |
   | 10 h | Réponse au sondage de la veille | `xpollanswer` |
   | 11 h, le lundi | Bilan de la semaine | `xalgoweek` |
   | 17 h | Top TTFL du soir | `xttfl` |
@@ -52,10 +53,12 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
   Si le premier match commence tôt (Noël, Paris, Manchester), le top TTFL part 1 h 30 avant et les lignes 1 h avant. Un tweet de nouveauté part seulement quand rien d'autre n'est publié au même moment.
 - Jamais deux fois le même tweet : chaque envoi est réservé dans la table `x_envois` (une clé par tweet et par jour). Pour en republier un à la main, effacer sa ligne.
 - Images : couleurs et formes du site, dans `C` (`lib/xpost.js`) et `cadre` (`lib/xcards.js`). La mention « Stats : NBA.com » est exigée par les conditions de NBA.com (article 9).
-- Aperçu sans publier : `/run?job=xfr&key=CRON_SECRET` ; `&day=AAAA-MM-JJ` pour une autre date (`xfr` et `xttfl`), `&post=1` pour publier.
+- Aperçu sans publier : `/run?job=xfr&key=CRON_SECRET` ; `&day=AAAA-MM-JJ` pour une autre date (`xfr`, `xttfl` et `xalgorecap`), `&post=1` pour publier.
 - Relevés : statistiques des tweets après 20 h, votes des sondages (`x_poll.votes`), abonnés une fois par jour (`x_account`).
-- Test en cours : `#TTFL` un jour sur deux, noté dans `x_cards.variant`. `#TeamParieur` reste sur les lignes du soir seulement.
-- Ne partent plus tout seuls : cartes de séries (`xcards-nba`), bilan quotidien des lignes (`xalgorecap`).
+- Ton des tweets et des images : positif. On ne dit jamais qu'une ligne va manquer ou a manqué. Les résultats montrent toutes les lignes, ✅ ou ❌, avec le total complet. `npm test` vérifie les mots interdits et les hashtags.
+- Hashtags, deux par tweet : `#NBA` et l'équipe du joueur (`NBA_TAGS`, `lib/xcards.js`) pour les Français et les sondages, `#TTFL #NBA` pour le top TTFL, `#NBA #TeamParieur` pour les lignes, les résultats et le bilan.
+- Test en cours : question ou joueur en forme à la fin du top TTFL, noté dans `x_cards.variant`.
+- Ne partent plus tout seuls : cartes de séries (`xcards-nba`).
 - `daily` (9 h UTC) et `evening` (21 h UTC) : calendrier, feuilles de match, blessures, séries, lignes gardées par match. Une étape en panne n'arrête pas les autres ; la tâche finit en erreur et Neon la relance. `daily` efface aussi les données arrivées à leur durée de conservation (`/confidentialite`).
 - Vérification de 22 h 30 (`lib/maj.js`) : au premier `xtick` à partir de 22 h 25, heure de Paris, les lignes publiées dont le match n'a pas commencé sont recalculées avec les blessures et compositions du moment. Le résultat va dans `algo_maj` et s'affiche sous la ligne si l'estimation bouge d'au moins 3 points. `algo_picks` et le bilan ne changent jamais.
 - Le Défi du soir est arrêté depuis le 14 nov. 2026 : `/defi`, `/collection` et `/album` renvoient vers `/algo`.

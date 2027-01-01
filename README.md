@@ -58,7 +58,7 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - Aperçu sans publier : `/run?job=xfr&key=CRON_SECRET` ; `&day=AAAA-MM-JJ` pour une autre date (`xfr`, `xttfl` et `xalgorecap`), `&post=1` pour publier.
 - Relevés : statistiques des tweets après 20 h, votes des sondages (`x_poll.votes`), abonnés une fois par jour (`x_account`).
 - Ton des tweets et des images : positif. On ne demande ni n'annonce jamais quelle ligne va rater ; « ratés compris » est permis, c'est de la transparence. Les résultats montrent toutes les lignes, ✅ ou ❌, avec le total complet. `npm test` vérifie les mots interdits et les hashtags.
-- Hashtags, deux par tweet : `#NBA` et l'équipe du joueur (`NBA_TAGS`, `lib/xcards.js`) pour les Français et les sondages, `#TTFL #NBA` pour le top TTFL, `#NBA #TeamParieur` pour les lignes, les résultats et le bilan.
+- Hashtags, deux par tweet : `#NBA` et l'équipe du joueur (`NBA_TAGS`, `lib/xcards.js`) pour les Français et la réponse au sondage, `#TTFL #NBA` pour le top TTFL, `#NBA #TeamParieur` pour les lignes, les résultats, le bilan et le sondage.
 - Test en cours : question ou joueur en forme à la fin du top TTFL, noté dans `x_cards.variant`.
 - Ne partent plus tout seuls : cartes de séries (`xcards-nba`).
 - `daily` (9 h UTC) et `evening` (21 h UTC) : calendrier, feuilles de match, blessures, séries, lignes gardées par match. Une étape en panne n'arrête pas les autres ; la tâche finit en erreur et Neon la relance. `daily` efface aussi les données arrivées à leur durée de conservation (`/confidentialite`).

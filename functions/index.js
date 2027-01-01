@@ -151,7 +151,7 @@ async function xPoll(dry) {
     sql.query(`SELECT name FROM teams WHERE tricode = $1`, [c.opp]),
     sql.query(`SELECT pg.pts FROM player_games pg JOIN games g ON g.id = pg.game_id WHERE pg.player_id = $1 AND pg.minutes > 0 AND g.status = 3 AND g.game_type IS DISTINCT FROM 'pre' ORDER BY g.game_date DESC, g.id DESC LIMIT 400`, [c.player_id]),
   ]);
-  const { text, options, ranges } = pollTweet({ name: c.name, team: c.team, opp: club(opp.name), when: nightOf(c.start_utc) === 'hier soir' ? 'ce soir' : 'cette nuit', avg: c.avg10, vals: games.map((g) => g.pts) });
+  const { text, options, ranges } = pollTweet({ name: c.name, opp: club(opp.name), when: nightOf(c.start_utc) === 'hier soir' ? 'ce soir' : 'cette nuit', avg: c.avg10, vals: games.map((g) => g.pts) });
   if (dry) return { dry: true, text, options };
   const minutes = Math.min(720, Math.floor((new Date(c.start_utc).getTime() - Date.now()) / 6e4) - 5);
   const envoi = await tweetUnique(`sondage:${today}`, text, { poll: { options, duration_minutes: minutes },
@@ -461,7 +461,7 @@ async function xDefi(dry) {
   return envoi ? { tweet: envoi.id } : DEJA;
 }
 // Rythme quotidien (déc. 2026), heure de Paris : Français de la nuit 9 h, réponse au sondage 10 h, top TTFL 17 h, résultats de la veille 17 h 30, lignes du soir 18 h, sondage 19 h,
-// et le lundi à 11 h le bilan de la semaine. #TeamParieur sur les lignes, les résultats et le bilan seulement.
+// et le lundi à 11 h le bilan de la semaine. #TeamParieur sur les lignes, les résultats, le bilan et le sondage.
 // Ne partent plus tout seuls, mais restent disponibles à la main : cartes de séries (/run?job=xcards-nba).
 async function xTick() {
   await xTables();

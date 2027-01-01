@@ -104,7 +104,8 @@ test('hashtags : la ligue, puis l\'équipe du joueur', () => {
 // ---------- sondage ----------
 test('sondage : quatre tranches qui se suivent, 25 caractères au plus', () => {
   for (let avg = 6; avg <= 38; avg += 0.7) {
-    const { text, options, ranges } = pollTweet({ name: 'Shai Gilgeous-Alexander', team: 'OKC', opp: 'les Trail Blazers', avg, vals: [22, 31, 19] });
+    const { text, options, ranges } = pollTweet({ name: 'Shai Gilgeous-Alexander', opp: 'les Trail Blazers', avg, vals: [22, 31, 19] });
+    assert.match(text, /#NBA #TeamParieur$/);
     check(text);
     assert.equal(options.length, 4); assert.equal(new Set(options).size, 4);
     for (const o of options) assert.ok([...o].length <= 25, o);

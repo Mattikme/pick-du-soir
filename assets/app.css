@@ -463,7 +463,7 @@ details[open] > summary::after { transform: translateY(4px) rotate(225deg); }
 .soiree li .cote b { font: inherit; font-weight: 600; color: var(--ink); }
 @media (min-width: 720px) {
   .soiree li, .avec-cote .soiree li { grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.2fr) auto; }
-  .avec-cote .soiree li { grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.2fr) 110px 70px; }
+  .avec-cote .soiree li { grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.2fr) 130px 70px; }
   .soiree li > .etat { grid-row: auto; }
   .soiree li .sens { grid-column: 3; grid-row: 1; }
   .soiree li .val { grid-column: -2; grid-row: 1; }

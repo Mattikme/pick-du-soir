@@ -19,7 +19,7 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 - `node publish.mjs <fichier contenant l'adresse de la base>` : essaie les pages principales avec les vraies données, garde la version en ligne sous l'identifiant `prev`, puis publie dans la table `code_bundle`. Le site prend la nouvelle version en 20 secondes. `--essai` : essayer sans publier. `--retour` : remettre la version précédente.
 - Fusionner sur GitHub ne met pas en ligne tout de suite, mais le réentraînement hebdomadaire construit et publie `main` : ce qui est fusionné finit donc en ligne.
 - `functions/loader.js` est le seul code déployé dans la fonction Neon. Le modifier demande de redéployer la fonction.
-- Variables nécessaires, jamais dans le dépôt : `DATABASE_URL`, `CRON_SECRET`, clés X.
+- Variables nécessaires, jamais dans le dépôt : `DATABASE_URL`, `CRON_SECRET`, clés X, `ODDSPAPI_KEY` (cotes estimées, facultative).
 
 ## Lignes du soir (Plus / Moins)
 - NBA seulement depuis le 16 nov. 2026 (tirs cadrés NHL non proposés en France). Le modèle NHL reste dans le code.
@@ -32,9 +32,12 @@ Site de statistiques NBA et NHL (www.pickdusoir.fr) et publications automatiques
 
 ## Cotes et simulation
 - `lib/cotes.js` : meilleure cote de chaque ligne publiée, chez les opérateurs agréés par l'ANJ seulement (liste en tête du fichier). Paris Hub relève les cotes à partir de la publication ; la tâche `cotes` (à chaque `xtick`, ou `/run?job=cotes`) recopie dans `algo_picks` la meilleure cote du premier relevé qui trouve la ligne (`odds`, `odds_book`, `odds_at`, `odds_src`).
-- La cote porte sur la ligne exacte : même joueur, même stat, même demi-point, même côté. Sinon, pas de cote, et la ligne n'entre pas dans la simulation. Une cote enregistrée n'est jamais modifiée.
-- `lib/cotes-historique.js` : cotes des lignes publiées avant le 25 déc. 2026, retrouvées après coup dans l'historique d'OddsPapi, avec la même règle (`odds_src = 'historique'`). Fichier généré par `etude/cotes.mjs`.
-- Simulation (`/fiabilite`) : une unité fictive par ligne, à partir de 30 lignes avec une cote. Jamais d'euros, de lien vers un opérateur ni de promesse.
+- Cette cote porte sur la ligne exacte : même joueur, même stat, même demi-point, même côté. Une cote enregistrée n'est jamais modifiée.
+- Ligne que personne ne proposait à l'identique (près d'une sur deux) : cote estimée après le match, rangée dans `algo_estimations`, jamais dans `algo_picks`. Calcul dans `lib/cotes-marche.js`, à partir des vraies cotes des mêmes opérateurs sur le même joueur et la même stat, au premier passage après la publication. « Plus » : ligne droite entre 1 ÷ cote des deux seuils voisins. « Moins » : 1 + marge de l'opérateur − 1 ÷ cote du « Plus ». Puis la moyenne des opérateurs (la plus haute dépasse les vraies cotes). Erreur mesurée par `etude/cotes.mjs` et affichée sur la page. Pas de cote américaine : DraftKings et FanDuel ne sont pas agréés en France, et il leur manque aussi la plupart des « Moins ».
+- `lib/cotes-lendemain.js` : à chaque `xtick`, cherche la cote des lignes jouées qui n'en ont pas (historique d'OddsPapi, ouvert après le match), trois essais au plus, un par jour. Ligne exacte retrouvée : `odds_src = 'historique'`. Sinon, estimation. Variable `ODDSPAPI_KEY` ; sans elle, l'étape ne fait rien. 4 requêtes par passage utile, sur 250 par mois (compte gratuit).
+- `lib/cotes-historique.js` : même travail pour les soirs passés (cotes exactes d'avant le 25 déc. 2026, estimations jusqu'au 1er janv. 2027). Fichier généré par `etude/cotes.mjs`.
+- Une cote estimée est toujours nommée comme telle (résultats, CSV, simulation) et n'apparaît jamais sur `/algo`.
+- Simulation (`/fiabilite`) : une unité fictive par ligne, à partir de 30 lignes avec une cote, relevée ou estimée ; les deux totaux sont affichés séparément. Jamais d'euros, de lien vers un opérateur ni de promesse.
 - Sous la cote d'une ligne : ce qu'elle demande pour finir à l'équilibre (1 ÷ cote) et la dernière estimation connue (`demande`, `lib/cotes.js`). L'aide « Comment lire une ligne » (`lib/lire-ligne.js`) prend une ligne du soir en exemple.
 - `lib/cloture.js` : après le début de chaque match, note dans `algo_cloture` la dernière cote d'avant-match de chaque ligne publiée, lue dans le même registre. À comparer à `algo_picks.odds` : une cote qui baisse après la publication est bon signe. Mesure seulement, rien n'est affiché.
 - Tests : `node --test`.
